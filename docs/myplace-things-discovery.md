@@ -1,8 +1,73 @@
+## Final Things configuration presentation (Increment 3C.4)
+
+Automatically discovered DIP 4/5 lights require no routine configuration cards.
+Saved lighting exceptions remain accessible, including offline records and explicit
+removal of incompatible type/inversion fields. Discovery never writes defaults.
+Garage/gate cards offer exclusion and inversion, without a type selector; existing
+valid type overrides remain compatible and untouched. Names and muted type labels
+are separate; tabs sort by name with identity ties, without changing configuration order.
+The lights-only message requires successful, supported discovery without exceptions.
+The eight-accessory Extras fixture was commissioned through Apple Home using
+the managed simulator. The disposable configuration UI was subsequently accepted
+in light and dark modes using the Deep Purple theme, including mixed and
+lights-only inventories, offline retention of compatible saved settings, atomic
+removal of incompatible settings, and native Save and Close behaviour.
+
+Recognised lighting Things with invalid or unavailable controller values receive
+a diagnostic warning without additional configuration cards. This uses the saved
+backend operational verdict and does not alter runtime qualification.
+
+Physical Things-lighting and integrated Homebridge 1.x Things qualification remain
+outstanding. Other accent themes and separate keyboard focus visibility have not
+been independently commissioned.
+
+# Native Things lighting (Increment 3C)
+
+DIP 4 On/Off lights and DIP 5 dimmers are automatically exposed as Lightbulb
+accessories when discovery, configuration and cross-collection identity checks pass.
+DIP 4 accepts controller values 0 and 100 only. DIP 5 accepts integer percentages
+0 through 100; positive brightness means On and zero means Off. Neither buttonType
+nor dimPercent supplies additional operational feedback. This is implemented protocol
+support based on Home Assistant, not completed physical Things-lighting qualification.
+
+Things lighting uses a single-record keyed /setThings payload. Garage/gate commands
+continue to use singular /setThing with endpoints 0/100; ordinary lights continue
+using /setLight with independent state and brightness. Numeric 1 stays exactly 1.
+There is no endpoint fallback or automatic retransmission after ambiguous delivery.
+
+Unlike ordinary dimmers, changing Things brightness to a positive value turns On.
+On from Off requests 100% unless a positive target is already pending. On while On
+preserves its confirmed brightness. Compatible unsent On/Brightness callbacks share
+one target in either order; Off replaces an unsent positive target. A dispatched
+command is confirmed before subsequent work. No previous-brightness memory is added.
+
+Disable is a sparse optional override. Lighting inversion is unsupported; existing
+invert:true entries block operation and can be removed in the configuration UI.
+Discovery never writes defaults or overrides. Runtime uses saved configuration,
+not unsaved UI edits. Garage/gate inversion remains available; saved type overrides remain compatible without a normal type selector.
+
+Ordinary UUIDs remain [AdvantageAir, MID, light, ID]; Things lighting uses
+[AdvantageAir, MID, thing, ID]. Names and IP addresses are not identity inputs.
+Same-controller cross-collection ID collisions remain ambiguous even when the
+ordinary light is excluded. Names never deduplicate devices. There is no proven
+physical cross-collection mapping or automatic migration. Missing data retains
+cached accessories unavailable. Explicit Disable removes only the owning family's
+accessory; re-enable derives the same UUID, without guaranteeing Apple Home room,
+scene or automation retention. Cached garage/light or relay/dimmer capability
+changes retain the old service unavailable, rather than attaching incompatible
+handlers. A controller replacement MID has independent identities and overrides.
+
+Simulator coverage is synthetic. Firmware endpoint support, DIP 4/5 readback timing,
+percentage granularity and any real duplicate representation remain beta-test topics.
+References: Home Assistant core 2026.11.0 advantage_air/light.py and entity.py;
+Bre77/advantage_air c95838c17c7619b4eccb44d18b731752daa87316. The native integer
+validator deliberately avoids the Python client's bool/int equality conversion.
+
 # Native garage doors and gates (Increment 3B)
 
 DIP 3 and DIP 10 Things with complete valid inventory and endpoint observations now
 create native GarageDoorOpener accessories automatically. The default presentation
-is garage-door; the optional gate/garage-door selector does not change UUID or service.
+is garage-door; existing optional gate/garage-door overrides do not change UUID or service. The normal UI has no type selector.
 No default override is saved. Disable removes the accessory; re-enable uses the same
 composite MID/Thing-ID UUID but Apple Home assignments after removal are not guaranteed.
 
@@ -14,7 +79,7 @@ is available. ObstructionDetected=false is the legacy compatibility convention,
 not proof of an unobstructed doorway. Failed communication is a HomeKit error.
 
 Invalid, partial, missing or stale observations retain existing accessories unavailable.
-Only explicit valid exclusions remove them. Blinds, relay and lighting Things are not
+Only explicit valid exclusions remove them. Blinds and generic relay Things are not
 operational through this integration. Existing myLights behaviour is unchanged.
 Production command admission uses saved settings, never the custom UI draft.
 DIP 10 firmware behaviour and physical readback timing remain beta validation topics.
@@ -48,7 +113,7 @@ Numeric 1/2 are `blind-capable`; numeric 3/10 are `garage-gate-capable`;
 numeric 4 is `on-off-light-capable`; numeric 5 is `dimmable-light-capable`;
 numeric 8 is `relay-capable`. DIP 4/5 are supported by Home Assistant's
 [Things light implementation](https://github.com/home-assistant/core/blob/dev/homeassistant/components/advantage_air/light.py),
-inspected 9 November 2026. These categories do not qualify native control. DIP 8 is supported by Home Assistant's
+inspected 9 November 2026. Lighting categories now support the bounded contract above. DIP 8 is supported by Home Assistant's
 [relay switch implementation](https://github.com/home-assistant/core/blob/dev/homeassistant/components/advantage_air/switch.py),
 inspected 8 November 2026. It does not identify the connected load as a fan.
 Everything else is `unknown`, including numeric strings: the inspected evidence
@@ -78,7 +143,7 @@ missing Things gives absent discovery, not confirmed removal of hardware.
 
 The API client parses JSON then validates structure; the coordinator caches
 cloned snapshots and sends updates to platform managers. Lighting still uses
-`observeLights` and `LightManager` unchanged. The discovery helper imports types
+`observeLights` unchanged; LightManager now also projects eligible Things lighting. The discovery helper imports types
 only; it cannot call HTTP, timers, controller commands or Homebridge APIs.
 
 Things-only data is usable through native validation when `system` and
@@ -95,14 +160,14 @@ synthetic 5,000-record collection.
 ## Increment 2A revision: discovery with sparse exceptions
 
 Automatic discovery and sparse exceptions are shared by runtime and configuration UI.
-The pure configureThings helper reports supported garage/gate capabilities and operational
-eligibility for complete valid endpoint observations. Runtime additionally validates
-freshness, command faults and saved configuration. Other capabilities remain unqualified
+The pure configureThings helper reports supported garage/gate and DIP 4/5 lighting capabilities with operational
+eligibility for complete valid capability-specific observations. Runtime additionally validates
+freshness, command faults and saved configuration. Other unsupported capabilities remain unqualified
 and non-operational. UI discovery never sends commands or saves configuration.
 
 | Numeric DIP | Capability | Policy |
 | --- | --- | --- |
-| 1, 2 | Blind-capable | Automatic; no continuous position inferred |
+| 1, 2 | Blind-capable | Configuration tabs only; operation deferred |
 | 3, 10 | Garage/gate-capable | Automatic GarageDoorOpener; optional garage/gate presentation |
 | 4 | On/Off light-capable | Automatic, subject to lighting identity resolution |
 | 5 | Dimmable light-capable | Automatic, subject to dimming and lighting identity qualification |
@@ -170,7 +235,7 @@ exceptions without pretending there is a current observation:
 
 | Status | Meaning |
 | --- | --- |
-| automatic-candidate | Known capability with no required user decision; garage/gate endpoints may operate |
+| automatic-candidate | Known capability with no required user decision; garage/gate and supported lighting may operate |
 | confirmed-candidate | Compatible optional garage/gate presentation |
 | excluded | Explicitly disabled; settings retained, current reading only if available |
 | unsupported | Unknown capability |
@@ -191,12 +256,12 @@ signal is used, without an invented age timeout. Future consumers must use curre
 coordinator snapshots and invalidate readings on shutdown/disconnection, never
 reuse an old successful projection indefinitely. Results are detached and frozen.
 
-Only numeric reported `value: 0` and `value: 100` have endpoint interpretation.
+Garage/gate and DIP 4 accept only numeric endpoints 0/100. DIP 5 lighting accepts integer percentages 0-100.
 The result contains `reportedValue`, `logicalValue` and
 `physicalState: "unknown"`. Inversion changes logical 0/100, not the observation,
 identity, configuration or controller. It establishes no physical position,
 electrical output state, movement, obstruction, fan speed or blind travel.
-Missing values are unavailable; malformed and non-endpoint values are invalid.
+Missing values are unavailable; malformed and capability-incompatible values are invalid.
 `dimPercent` is retained as reported evidence, not interpreted as physical
 position or a qualified dimming control in this increment.
 
@@ -209,7 +274,7 @@ as endpoints is not reproduced. No HomeKit characteristic values are emitted.
 `myLights.lights` and `myThings.things` are separate controller collections.
 Home Assistant handles both; its implementation does not establish a universal
 cross-collection physical identity mapping. The inspected historical fixtures
-also do not establish such a mapping. Existing LightManager remains unchanged.
+also do not establish such a mapping. LightManager retains ordinary identities and adds a separate Things projection.
 
 The projection flags a Thing whose ID equals a light collection key or declared
 light ID as ambiguous, even if that light's state is malformed. This is a possible
@@ -232,12 +297,12 @@ identity, ambiguity and invalid-override safeguards. Users may edit supported
 options or leave defaults unchanged; no advanced selector or manual JSON entry
 is required for these capabilities. Only the selected Thing card is displayed.
 
-Ordinary on/off and dimmable lights do not receive automatic tabs merely because
-they are discovered. Unknown or unsupported discoveries remain diagnostic only.
+DIP 4 and DIP 5 Things receive cards only for saved exceptions; ordinary myLights records are not
+duplicated into the Things UI. Unknown or unsupported discoveries remain diagnostic only.
 Existing identifiable saved overrides remain accessible, including lights and
 unavailable identities, and are preserved even when editing is unsafe.
 
-Automatic UI presentation does not authorise commands. Only valid garage/gate Things
+Automatic UI presentation does not authorise commands. Only valid garage/gate and lighting Things
 are operational through the saved runtime configuration. No new capabilities or override fields
 are introduced. Discovery, rendering and selection never create saved entries;
 only explicit user edits create or change sparse overrides.
@@ -266,7 +331,11 @@ absent or unavailable results. Even a complete snapshot is only inventory eviden
 not physical removal confirmation; lifecycle policy remains a separate increment.
 
 
-## Increment 3A: synthetic command foundation
+## Increment 3A: synthetic command foundation (historical transport design)
+
+This section records the original singular-endpoint foundation. Increment 3C above
+extends the same queue with a separate plural-endpoint lighting planner; lighting
+has no inversion and DIP 5 accepts percentages.
 
 The native client now has a strictly validated, single-Thing endpoint transport.
 The coordinator admits logical maintained-relay targets through its existing
@@ -276,7 +345,7 @@ endpoint, not that electrical output or physical equipment state was verified.
 Ambiguous delivery is read back and never automatically resent.
 
 A bare coordinator denies Thing commands. The production platform explicitly supplies
-saved sparse overrides and the garage/gate policy. The legacy internal qualifies callback
+saved sparse overrides, the garage/gate policy and explicit Things-lighting eligibility. The legacy internal qualifies callback
 remains available only for synthetic relay regression tests. It is not user configuration.
 Production does not enable relays or blinds.
 

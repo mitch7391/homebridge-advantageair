@@ -293,15 +293,16 @@ export class AdvantageAirPlatform implements DynamicPlatformPlugin {
             );
           }
         }, message => this.log.warn(name, message), (event) => {
-          const state = event.kind === 'lightOn' ? (event.on ? 'On' : 'Off')
-            : event.kind === 'lightBrightness' ? 'brightness ' + event.brightness + '%'
-              : event.kind === 'timer' ? (event.active ? 'timer ' + event.seconds / 60 + ' minutes' : 'timer cancelled')
-                : event.kind === 'zone' ? (event.on ? 'Open' : 'Closed')
-                  : event.kind === 'percentage' ? 'zone percentage ' + event.percentage + '%'
-                    : event.kind === 'modeFan' ? (event.mode === 'vent' ? 'Ventilation' : 'Dry Mode') + (event.on ? ' On' : ' Off')
-                      : event.kind === 'fan' ? 'fan speed ' + (event.percentage === 100 ? 'Auto Mode' : fanSetting(event.percentage).fan)
-                        : event.kind === 'mode' ? event.mode
-                          : event.kind === 'myZone' ? 'MyZone ' + event.zoneName : String(event.temperature) + ' °C';
+          const state = event.kind === 'thingLight' ? 'light level ' + event.value + '%'
+            : event.kind === 'lightOn' ? (event.on ? 'On' : 'Off')
+              : event.kind === 'lightBrightness' ? 'brightness ' + event.brightness + '%'
+                : event.kind === 'timer' ? (event.active ? 'timer ' + event.seconds / 60 + ' minutes' : 'timer cancelled')
+                  : event.kind === 'zone' ? (event.on ? 'Open' : 'Closed')
+                    : event.kind === 'percentage' ? 'zone percentage ' + event.percentage + '%'
+                      : event.kind === 'modeFan' ? (event.mode === 'vent' ? 'Ventilation' : 'Dry Mode') + (event.on ? ' On' : ' Off')
+                        : event.kind === 'fan' ? 'fan speed ' + (event.percentage === 100 ? 'Auto Mode' : fanSetting(event.percentage).fan)
+                          : event.kind === 'mode' ? event.mode
+                            : event.kind === 'myZone' ? 'MyZone ' + event.zoneName : String(event.temperature) + ' °C';
           if (event.superseded || event.outcome === 'unchanged') {
             if (debug) {
               diagnostic(name, event.name,
@@ -315,7 +316,7 @@ export class AdvantageAirPlatform implements DynamicPlatformPlugin {
             diagnostic(name, event.name, 'MyZone', event.zoneName,
               event.step + ' step:', event.outcome, event.reason ?? '');
           }
-        }, garageDoorPolicy(() => device.things));
+        }, { ...garageDoorPolicy(() => device.things), lighting: true });
 
         const garageDoorManager = new GarageDoorManager(this.api, this.accessories, poller, () => device.things);
         updateManagers.push(state => garageDoorManager.update(state));
@@ -362,7 +363,7 @@ export class AdvantageAirPlatform implements DynamicPlatformPlugin {
 
         this.homeNames.configure(index, name, device.homeName);
         const lightManager = new LightManager(this.api, this.accessories, poller, exclusions,
-          message => this.log.warn(name, message));
+          message => this.log.warn(name, message), () => device.things);
         updateManagers.push(state => lightManager.update(state));
 
         this.controllers.push({

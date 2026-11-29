@@ -11,7 +11,7 @@ export interface ThingOverride {
   readonly type?: 'garage-door' | 'gate';
 }
 export type ThingValue =
-  | Readonly<{ status: 'valid'; reportedValue: 0 | 100; logicalValue: 0 | 100; physicalState: 'unknown' }>
+  | Readonly<{ status: 'valid'; reportedValue: number; logicalValue: number; physicalState: 'unknown' }>
   | Readonly<{ status: 'invalid' | 'unavailable'; physicalState: 'unknown' }>;
 export interface ConfiguredThing {
   readonly controllerId: string;
@@ -84,11 +84,13 @@ function interpretValue(observation: ThingObservation, invert: boolean): ThingVa
     return unknownValue('unavailable');
   }
   const value = observation.reported.value;
-  if (observation.valueStatus !== 'reported' || (value !== 0 && value !== 100)) {
+  const dimmer = observation.capability === 'dimmable-light-capable';
+  if (observation.valueStatus !== 'reported' || (dimmer
+    ? typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > 100 : value !== 0 && value !== 100)) {
     return unknownValue('invalid');
   }
-  return Object.freeze({ status: 'valid', reportedValue: value,
-    logicalValue: invert ? (value === 0 ? 100 : 0) : value, physicalState: 'unknown' });
+  return Object.freeze({ status: 'valid', reportedValue: value as number,
+    logicalValue: invert ? (value === 0 ? 100 : 0) : value as number, physicalState: 'unknown' });
 }
 
 // Do not use observeLights' accepted-only list: malformed light state can still
@@ -145,6 +147,8 @@ export function configureThings(state: ControllerPollState, input: unknown): Con
       status = 'invalid-override';
     } else if (override?.type && capability && capability !== 'garage-gate-capable') {
       status = 'invalid-override';
+    } else if (override?.invert === true && ['on-off-light-capable', 'dimmable-light-capable'].includes(capability!)) {
+      status = 'invalid-override';
     } else if (override?.disabled === true) {
       status = 'excluded';
     } else if (!observation) {
@@ -161,10 +165,11 @@ export function configureThings(state: ControllerPollState, input: unknown): Con
     }
     return Object.freeze({ identity: key, controllerId: observation?.controllerId ?? entry!.controllerId,
       id: observation?.id ?? entry!.id, ...(override ? { override } : {}), ...(observation ? { observation } : {}), status,
-      qualification: capability === 'garage-gate-capable' ? 'supported' as const : 'unqualified' as const,
-      operational: discovery.status === 'present' && capability === 'garage-gate-capable'
+      qualification: ['garage-gate-capable', 'on-off-light-capable', 'dimmable-light-capable'].includes(capability!)
+        ? 'supported' as const : 'unqualified' as const,
+      operational: discovery.status === 'present' && ['garage-gate-capable', 'on-off-light-capable', 'dimmable-light-capable'].includes(capability!)
         && ['automatic-candidate', 'confirmed-candidate'].includes(status)
-        && observation?.valueStatus === 'reported' && [0, 100].includes(observation.reported.value as number),
+        && observation !== undefined && interpretValue(observation, false).status === 'valid',
       value: observation && ['automatic-candidate', 'needs-type', 'confirmed-candidate', 'excluded'].includes(status)
         ? interpretValue(observation, override?.invert ?? false) : unknownValue('unavailable') });
   });

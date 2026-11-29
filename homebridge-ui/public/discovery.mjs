@@ -244,6 +244,10 @@ export function thingCards(result, overrides) {
     const capability = observation?.capability || 'unknown';
     const blocked = invalid || ['invalid-override', 'ambiguous-lighting'].includes(observation?.status);
     const present = ['present', 'partial'].includes(result.status) && observation && capability !== 'unknown';
+    const recoverySafe = !malformed && matches.length === 1 && observations.length <= 1
+      && observation?.status !== 'ambiguous-lighting'
+      && Object.keys(override).every(k => ['controllerId', 'id', 'type', 'disabled', 'invert'].includes(k))
+      && (!('disabled' in override) || typeof override.disabled === 'boolean');
     const automaticTab = ['garage-gate-capable', 'blind-capable', 'relay-capable'].includes(capability)
       && !blocked && Boolean(present) && observation.status !== 'unsupported';
     if (!matches.length && !automaticTab) {
@@ -252,6 +256,16 @@ export function thingCards(result, overrides) {
     return {
       key, controllerId: identity.controllerId, id: identity.id,
       name: observation?.name?.trim() || 'Thing ' + identity.id,
+      lighting: ['on-off-light-capable', 'dimmable-light-capable'].includes(capability),
+      // Unknown capability does not establish incompatibility.
+      // Structurally invalid fields remain recoverable while offline.
+      removableType: recoverySafe && 'type' in override
+        && (!['garage-door', 'gate'].includes(override.type)
+          || (Boolean(present) && capability !== 'garage-gate-capable')),
+      removableInvert: recoverySafe && 'invert' in override
+        && (typeof override.invert !== 'boolean'
+          || (Boolean(present) && ['on-off-light-capable', 'dimmable-light-capable'].includes(capability)
+            && override.invert === true)),
       capability, override, editable: !blocked && (Boolean(present) || matches.length === 1),
       discoveryStatus: observation ? result.status : 'unavailable',
       configurationStatus: invalid ? 'invalid overrides — preserved without editing'
@@ -261,11 +275,34 @@ export function thingCards(result, overrides) {
               : override ? 'draft overrides retained' : 'default — no override',
       // Saved backend safety verdict remains explicit; draft edits cannot qualify hardware.
       safetyStatus: observation?.status || 'unavailable',
-      qualification: capability === 'garage-gate-capable' ? 'supported' : 'unqualified',
+      qualification: ['garage-gate-capable', 'on-off-light-capable', 'dimmable-light-capable'].includes(capability) ? 'supported' : 'unqualified',
       // This read-only view is not authority to issue commands; runtime uses saved settings.
       operational: observation?.operational === true && result.status === 'present'
         && !blocked && override?.disabled !== true
-        && capability === 'garage-gate-capable',
+        && ['garage-gate-capable', 'on-off-light-capable', 'dimmable-light-capable'].includes(capability)
+        && !(['on-off-light-capable', 'dimmable-light-capable'].includes(capability) && (override?.invert === true || override?.type !== undefined)),
     };
-  }).filter(Boolean);
+  }).filter(Boolean).sort((a, b) => {
+    const left = a.name.toLowerCase(), right = b.name.toLowerCase();
+    return left < right ? -1 : left > right ? 1 : a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
+  });
+}
+
+export function hasUnusableLightingValues(result) {
+  return result.status === 'present'
+    && (result.things || []).some(t => identifiable(t)
+      && ['on-off-light-capable', 'dimmable-light-capable'].includes(t.capability)
+      && ['automatic-candidate', 'confirmed-candidate'].includes(t.status)
+      && t.operational === false);
+}
+
+export function lightsOnly(result, overrides) {
+  return result.status === 'present' && Array.isArray(result.things) && result.things.length > 0
+    && (overrides === undefined || Array.isArray(overrides) && overrides.length === 0)
+    && !['invalid', 'duplicate', 'unknown', 'invalidOverrides'].some(key => result.counts?.[key])
+    && result.things.every(identifiable)
+    && new Set(result.things.map(thingKey)).size === result.things.length
+    && result.things.every(t => identifiable(t)
+      && ['on-off-light-capable', 'dimmable-light-capable'].includes(t.capability)
+      && ['automatic-candidate', 'confirmed-candidate'].includes(t.status) && t.operational === true);
 }

@@ -1,3 +1,4 @@
+import { thingLightPayload } from './thingLightCommand.js';
 import { thingPayload } from './thingCommand.js';
 import type { ThingEndpoint } from './thingCommand.js';
 import { lightPayload } from './lightCommand.js';
@@ -13,7 +14,7 @@ import type { SystemData } from './systemData.js';
 
 export interface RequestDiagnostic {
   id: number;
-  endpoint: '/getSystemData' | '/setAircon' | '/setLight' | '/setThing';
+  endpoint: '/getSystemData' | '/setAircon' | '/setLight' | '/setThing' | '/setThings';
   event: 'send' | 'headers' | 'body' | 'error';
   elapsedMs: number;
   status?: number;
@@ -90,6 +91,17 @@ export class AdvantageAirClient {
     this.endpoint = new URL(`http://${host}:${port}/getSystemData`);
     this.timeoutMs = timeoutMs;
     this.onDiagnostic = options.onDiagnostic;
+  }
+
+  async requestThingLight(id: string, value: number, signal?: AbortSignal): Promise<unknown> {
+    const endpoint = new URL('/setThings', this.endpoint);
+    endpoint.searchParams.set('json', thingLightPayload(id, value));
+    this.inFlight = undefined;
+    const response = await this.requestJson(endpoint, signal);
+    if (response === false || (typeof response === 'object' && response !== null && 'ack' in response && response.ack === false)) {
+      throw new AirconCommandRejectedError('Controller rejected the Things lighting command.');
+    }
+    return response;
   }
 
   async requestThing(id: string, value: ThingEndpoint, signal?: AbortSignal): Promise<unknown> {
@@ -316,7 +328,7 @@ export class AdvantageAirClient {
     const diagnostic = (event: RequestDiagnostic['event'], details: Partial<RequestDiagnostic> = {}) => {
       try {
         this.onDiagnostic?.({
-          id, endpoint: endpoint.pathname === '/setThing' ? '/setThing'
+          id, endpoint: endpoint.pathname === '/setThings' ? '/setThings' : endpoint.pathname === '/setThing' ? '/setThing'
             : endpoint.pathname === '/setLight' ? '/setLight' : endpoint.pathname === '/setAircon' ? '/setAircon' : '/getSystemData',
           event, elapsedMs: Math.round(performance.now() - started), ...details,
         });

@@ -1,3 +1,26 @@
+## Final Things configuration presentation (Increment 3C.4)
+
+Automatically discovered DIP 4/5 lights require no routine configuration cards.
+Saved lighting exceptions remain accessible, including offline records and explicit
+removal of incompatible type/inversion fields. Discovery never writes defaults.
+Garage/gate cards offer exclusion and inversion, without a type selector; existing
+valid type overrides remain compatible and untouched. Names and muted type labels
+are separate; tabs sort by name with identity ties, without changing configuration order.
+The lights-only message requires successful, supported discovery without exceptions.
+The eight-accessory Extras fixture was commissioned through Apple Home using
+the managed simulator. The disposable configuration UI was subsequently accepted
+in light and dark modes using the Deep Purple theme, including mixed and
+lights-only inventories, offline retention of compatible saved settings, atomic
+removal of incompatible settings, and native Save and Close behaviour.
+
+Recognised lighting Things with invalid or unavailable controller values receive
+a diagnostic warning without additional configuration cards. This uses the saved
+backend operational verdict and does not alter runtime qualification.
+
+Physical Things-lighting and integrated Homebridge 1.x Things qualification remain
+outstanding. Other accent themes and separate keyboard focus visibility have not
+been independently commissioned.
+
 # Maintainer simulator lab (Windows 11)
 
 **Developer/test tooling only.** This is not a plugin setting, production runtime
@@ -185,6 +208,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Stop failed; inspect the output.' }
 This uses the same simulator, historical `/setLight` endpoint, normal polling,
 and managed Homebridge workers. The fixture has `aircons: {}`, two relay lights
 (Porch Light, Utility Light), and two dimmers (Living Light, Bedroom Light).
+The eight-accessory inventory also includes Garden Light (DIP 4) and Patio Dimmer (DIP 5).
 It also contains Garage Door (DIP 3, initially Closed) and Driveway Gate (DIP 10, initially Open), with independent IDs garage1 and gate1. No type overrides are required. It is a synthetic standalone topology assembled
 from the existing sanitised light patterns, not a real standalone capture.
 
@@ -215,8 +239,8 @@ Without `--profile`, the existing percentage/MyZone workflow is unchanged.
 
 Use the existing myplace-extras profile and ownership checks above. Do not start it
 alongside another profile: ports are shared. Preserve its existing storage and pairing.
-The fixture has no air conditioners. Confirm four lights plus two GarageDoorOpener
-accessories, then exercise Open/Close and compare simulator logs for one /setThing
+The fixture has no air conditioners. Confirm four ordinary lights, two Things
+lights and two GarageDoorOpener accessories, then exercise Open/Close and compare simulator logs for one /setThing
 request per accepted command. Current state must follow readback, not movement timing.
 
 For an external simulated change, after verifying ownership of the loopback simulator,
@@ -237,3 +261,37 @@ fixture and the Extras myLights/myThings collections through the same fixture lo
 after the documented queue reset. Keep the chosen system MID stable and scoped overrides
 consistent. Do not replace the established fixtures or paired storage during acceptance.
 No simulator process was launched for implementation. Functional commissioning is separate.
+
+
+## Things lighting (Increment 3C, simulator commissioning accepted)
+
+The existing myplace-extras fixture now also includes Garden Light (DIP 4,
+initially Off) and Patio Dimmer (DIP 5, initially 40%), with independent IDs
+thingLight and thingDimmer. Its four ordinary lights, garage, gate and zero-aircon
+topology remain. Use the existing managed lab and ownership procedure above;
+this implementation task does not start or change persistent lab storage.
+
+The simulator validates single-record keyed JSON on GET /setThings, ID equality,
+lighting capability and integer range. DIP 4 accepts endpoints only; DIP 5 accepts
+0-100. Invalid commands return HTTP 400 without changes. Existing /setThing and
+/setLight remain separate. This is an explicit synthetic contract, not hardware evidence.
+
+After separate functional-lab approval:
+1. Start the existing Extras profile with the reviewed candidate and verify eight
+   accessories: four ordinary lights, two Things lights and two garage/gate Things.
+2. In Apple Home, exercise On/Off and 1%, 65%, 100% and zero brightness. On from Off
+   should request 100%; On while positive must not reset its level. Verify both
+   On/Brightness callback orders and rapid Off/brightness changes against logs.
+3. Compare ordinary dimmer brightness changes while Off: their separate state is
+   preserved. Verify garage/gate writes still use /setThing.
+4. For an external simulated change, GET the verified simulator loopback port's
+   /setThings endpoint with URL-encoded json={"thingDimmer":{"id":"thingDimmer","value":65}}.
+   Confirm polling updates Apple Home without a HomeKit setter.
+5. Test Disable/re-enable, cache restart, communication interruption/recovery,
+   and mixed HVAC composition using the existing fixture loader. Never target a
+   physical address for simulator acceptance. Do not reset existing paired storage.
+
+Cross-collection collisions in tests are defensive synthetic scenarios, not proof
+of dual physical representation. Keep the compatibility harness Things-free with
+12 native / 13 total HAP accessories. Integrated Homebridge 1.x Things coverage and
+physical DIP 4/5 endpoint/readback verification remain later qualification gates.

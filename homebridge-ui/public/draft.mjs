@@ -131,11 +131,25 @@ export class Draft {
   }
 
   editThing(controllerKey, controllerId, id, field, value) {
+    return this.#editThingFields(controllerKey, controllerId, id, [field], value);
+  }
+
+  removeThingSettings(controllerKey, controllerId, id, editFields) {
+    if (!Array.isArray(editFields) || !editFields.length
+      || [...editFields].some(field => !['invert', 'type'].includes(field))
+      || new Set(editFields).size !== editFields.length) {
+      throw new Error('Invalid Thing recovery fields.');
+    }
+    return this.#editThingFields(controllerKey, controllerId, id, editFields, undefined);
+  }
+
+  #editThingFields(controllerKey, controllerId, id, editFields, value) {
+    const field = editFields[0];
     const index = this.keys.indexOf(controllerKey);
     if (index < 0 || typeof controllerId !== 'string' || !/^\S(?:.*\S)?$/.test(controllerId)
       || typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(id)
       || !['disabled', 'invert', 'type'].includes(field)
-      || (field === 'type' ? value !== undefined && !['garage-door', 'gate'].includes(value) : typeof value !== 'boolean')) {
+      || (field === 'type' ? value !== undefined && !['garage-door', 'gate'].includes(value) : value !== undefined && typeof value !== 'boolean')) {
       throw new Error('Invalid Thing edit.');
     }
     const device = this.config[this.blockIndex].devices[index];
@@ -147,7 +161,7 @@ export class Draft {
       throw new Error('Ambiguous Thing override.');
     }
     const existing = matches[0];
-    if ((!existing && (value === false || value === undefined)) || (existing && existing[field] === value)) {
+    if ((!existing && (value === false || value === undefined)) || (existing && editFields.every(key => existing[key] === value))) {
       return this.pending || Promise.resolve();
     }
     if (!existing) {
@@ -159,7 +173,9 @@ export class Draft {
       this.createdThingOverrides.add(entry);
       device.things.push(entry);
     } else if (value === undefined) {
-      delete existing[field];
+      for (const key of editFields) {
+        delete existing[key];
+      }
       if (this.createdThingOverrides.has(existing) && Object.keys(existing).every(k => ['controllerId', 'id'].includes(k))) {
         device.things.splice(device.things.indexOf(existing), 1);
         if (!device.things.length && this.createdThingsArrays.has(device)) {
