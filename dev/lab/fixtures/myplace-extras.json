@@ -49,6 +49,18 @@
         "name": "Driveway Gate",
         "channelDipState": 10,
         "value": 100
+      },
+      "thingLight": {
+        "id": "thingLight",
+        "name": "Garden Light",
+        "channelDipState": 4,
+        "value": 0
+      },
+      "thingDimmer": {
+        "id": "thingDimmer",
+        "name": "Patio Dimmer",
+        "channelDipState": 5,
+        "value": 40
       }
     }
   }

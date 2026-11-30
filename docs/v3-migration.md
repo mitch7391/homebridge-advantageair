@@ -46,7 +46,10 @@ legacy setup.
 - Know how to stop/disable the Advantage Air entries or their dedicated Cmd4
   bridge. Do not disable unrelated Cmd4 accessories unnecessarily.
 - Check whether you use v3 features absent from native v4, such as blinds, relay Things, light groups/scenes or mode-specific legacy timers.
-  Native garage/gate Things use new composite identities; Cmd4 cache records are not migrated.
+  Native garage/gate and Things lighting use composite MID/Thing identities; Cmd4 cache records are not migrated.
+  Ordinary native light UUIDs remain unchanged. A change between ordinary and Things representation
+  does not automatically transfer identity or Apple Home assignments. Things dimmers couple brightness
+  and On state, unlike ordinary dimmers; supported features require an announced release.
   Individual MyPlace lights are supported. See the zone layout options below
   for native presentation choices. Install only an announced release.
   These are not automatically replaced.

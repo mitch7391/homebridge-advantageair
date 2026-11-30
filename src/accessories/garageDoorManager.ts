@@ -17,7 +17,7 @@ export class GarageDoorManager {
     private readonly overrides: () => unknown) {}
 
   static prepareCachedAccessory(api: API, accessory: PlatformAccessory): void {
-    if (accessory.context.advantageAirGarage !== true) {
+    if (accessory.context.advantageAirGarage !== true || accessory.context.advantageAirThingLight === true) {
       return;
     }
     const unavailable = () => {
@@ -37,11 +37,14 @@ export class GarageDoorManager {
       const cached = this.accessories.get(uuid);
       if (thing.status === 'excluded' && !state.lastAttemptFailed
         && typeof state.data?.system.mid === 'string' && state.data.system.mid.trim() === thing.controllerId) {
-        if (cached?.context.advantageAirGarage === true) {
+        if (cached?.context.advantageAirGarage === true && cached.context.advantageAirThingLight !== true) {
           this.api.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [cached]);
           this.accessories.delete(uuid);
           this.handlers.delete(thing.identity);
         }
+        continue;
+      }
+      if (cached && (cached.context.advantageAirGarage !== true || cached.context.advantageAirThingLight === true)) {
         continue;
       }
       try {

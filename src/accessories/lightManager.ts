@@ -1,3 +1,5 @@
+import { configureThings } from '../discovery/configureThings.js';
+import { eligibleThingLight } from '../api/thingLightCommand.js';
 import type { API, PlatformAccessory } from 'homebridge';
 import type { ControllerPollState } from '../api/controllerPoller.js';
 import type { ControllerCoordinator } from '../api/controllerCoordinator.js';
@@ -13,11 +15,14 @@ export class LightManager {
   private present = new Set<string>();
   private stopped = false;
   constructor(private readonly api: API, private readonly accessories: Map<string, PlatformAccessory>,
-    private readonly coordinator: Pick<ControllerCoordinator, 'readLight' | 'requestLight'>,
-    private readonly exclusions: Set<string>, private readonly warn: (message: string) => void) {}
+    private readonly coordinator: Pick<ControllerCoordinator, 'readLight' | 'requestLight'>
+    & Partial<Pick<ControllerCoordinator, 'readThingLight' | 'requestThingLight'>>,
+    private readonly exclusions: Set<string>, private readonly warn: (message: string) => void,
+    private readonly overrides: () => unknown = () => undefined) {}
 
   static prepareCachedAccessory(api: API, accessory: PlatformAccessory): void {
-    if (accessory.context.advantageAirLight !== true) {
+    if ((accessory.context.advantageAirLight !== true && accessory.context.advantageAirThingLight !== true)
+      || accessory.context.advantageAirGarage === true) {
       return;
     }
     const unavailable = () => {
@@ -30,6 +35,12 @@ export class LightManager {
   update(state: ControllerPollState): void {
     if (this.stopped) {
       return;
+    }
+    // Failed reads must not keep a Things-lighting handler serving last-good data.
+    for (const identity of this.present) {
+      if (JSON.parse(identity)[2] === 'thing') {
+        this.present.delete(identity);
+      }
     }
     if (state.data && !state.lastAttemptFailed) {
       this.present.clear();
@@ -53,15 +64,42 @@ export class LightManager {
           }
         }
       }
-      for (const light of observeLights(state.data, warning)) {
+      const policy = { lighting: true, overrides: this.overrides, qualifies: () => false };
+      const things = configureThings(state, this.overrides()).things;
+      for (const thing of things) {
+        if (thing.status !== 'excluded' || typeof mid !== 'string' || thing.controllerId !== mid.trim()) {
+          continue;
+        }
+        const uuid = this.api.hap.uuid.generate(thing.identity);
+        const cached = this.accessories.get(uuid);
+        if (cached?.context.advantageAirThingLight === true && cached.context.advantageAirGarage !== true) {
+          this.api.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [cached]);
+          this.accessories.delete(uuid);
+          this.handlers.delete(thing.identity);
+        }
+      }
+      const observations = observeLights(state.data, warning).map(light => ({ ...light, thing: false }));
+      for (const thing of things) {
+        try {
+          observations.push({ ...eligibleThingLight(state, thing.identity, policy), thing: true });
+        } catch {
+          // Unsupported, absent and ambiguous Things retain cached accessories unavailable.
+        }
+      }
+      for (const light of observations) {
         const uuid = this.api.hap.uuid.generate(light.identity);
         const cached = this.accessories.get(uuid);
-        if (this.exclusions.has(light.id)) {
+        if (!light.thing && this.exclusions.has(light.id)) {
           if (cached?.context.advantageAirLight === true) {
             this.api.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [cached]);
             this.accessories.delete(uuid);
             this.handlers.delete(light.identity);
           }
+          continue;
+        }
+        if (cached && (cached.context.advantageAirGarage === true
+          || (light.thing ? cached.context.advantageAirThingLight !== true : cached.context.advantageAirLight !== true))) {
+          warning('Incompatible cached accessory retained unavailable.');
           continue;
         }
         const accessory = cached ?? new this.api.platformAccessory(light.name, uuid);
@@ -73,8 +111,9 @@ export class LightManager {
         const dimmer = prior === true || light.capability === 'dimmer';
         this.present.add(light.identity);
         let changed = updateAccessoryInformation(this.api, accessory, state.data.system.sysType);
-        if (accessory.context.advantageAirLight !== true) {
-          accessory.context.advantageAirLight = true;
+        const marker = light.thing ? 'advantageAirThingLight' : 'advantageAirLight';
+        if (accessory.context[marker] !== true) {
+          accessory.context[marker] = true;
           // Unknown evidence must not permanently prevent later positive dimmer discovery.
           accessory.context.lightDimmer = light.capability === 'unknown' ? undefined : dimmer;
           changed = true;
@@ -90,10 +129,15 @@ export class LightManager {
           };
           this.handlers.set(light.identity, new LightAccessory(this.api, accessory, dimmer, {
             read: field => {
-              use(); return this.coordinator.readLight(light.identity, field);
+              use(); return light.thing ? this.coordinator.readThingLight!(light.identity, field) : this.coordinator.readLight(light.identity, field);
             },
             write: (field, value) => {
-              use(); this.coordinator.requestLight(light.identity, field, value);
+              use();
+              if (light.thing) {
+                this.coordinator.requestThingLight!(light.identity, field, value);
+              } else {
+                this.coordinator.requestLight(light.identity, field, value);
+              }
             },
           }));
         }

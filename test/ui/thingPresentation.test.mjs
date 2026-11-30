@@ -2,7 +2,7 @@ import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { URL } from 'node:url';
 import assert from 'node:assert/strict';
-import { ThingSelection, thingCards } from '../../homebridge-ui/public/discovery.mjs';
+import { ThingSelection, thingCards, lightsOnly, hasUnusableLightingValues } from '../../homebridge-ui/public/discovery.mjs';
 import { Draft, DraftStatusPresentation } from '../../homebridge-ui/public/draft.mjs';
 
 const observation = id => ({ id, controllerId: 'mid', name: 'Same name', capability: 'garage-gate-capable', status: 'automatic-candidate' });
@@ -103,7 +103,7 @@ test('rapid Thing edits use the existing serialized queue', async () => {
 });
 
 
-test('large mixed inventory automatically shows garage, blind and relay tabs without saving defaults', () => {
+test('large mixed inventory hides automatic lighting and shows saved exceptions, garage, blind and relay tabs without saving defaults', () => {
   const lights = Array.from({ length: 120 }, (_, i) => ({
     ...observation('l' + i), capability: i % 2 ? 'dimmable-light-capable' : 'on-off-light-capable', status: 'automatic-candidate',
   }));
@@ -113,9 +113,9 @@ test('large mixed inventory automatically shows garage, blind and relay tabs wit
   const overrides = [{ controllerId: 'mid', id: 'l0', disabled: true }, { controllerId: 'old-mid', id: 'missing', invert: true }];
   const before = globalThis.structuredClone(overrides);
   const cards = thingCards(result([...lights, ...automatic, observation('door')]), overrides);
-  assert.deepEqual(cards.map(t => t.id).sort(), ['door', 'l0', 'missing', 'x0', 'x1']);
+  assert.deepEqual(cards.map(t => t.id).sort(), ['door', 'l0', 'missing', 'x0', 'x1'].sort());
   const defaults = thingCards(result([...lights, ...automatic, observation('door')]));
-  assert.deepEqual(defaults.map(t => t.id).sort(), ['door', 'x0', 'x1']);
+  assert.deepEqual(defaults.map(t => t.id).sort(), ['door', 'x0', 'x1'].sort());
   assert(defaults.every(t => t.editable && t.override === undefined && t.operational === false));
   const ambiguous = { ...observation('relay'), capability: 'relay-capable', status: 'ambiguous-lighting' };
   assert.equal(thingCards(result([ambiguous])).length, 0);
@@ -159,11 +159,14 @@ test('Thing presentation uses native switches, concise labels and one developmen
   assert.match(app, /'Invert'/);
   assert.match(app, /label.className = 'hb-uix-switch'/);
   assert.match(app, /Exclude this Thing from Apple Home/);
-  assert(app.includes('Reverse the reported on/off or open/closed states'));
+  assert(app.includes('Reverse open/closed commands and feedback'));
   assert.match(app, /'zoneControlType', 'port'/);
   assert.doesNotMatch(app, /Saved observation safety:|Physical state unknown|toLocaleTimeString|—/);
-  assert.equal(html.split('Supported garage doors and gates use native HomeKit controls after saving and restarting.').length, 2);
+  assert.equal(html.split('Supported Things are automatically added to Apple Home. Save and restart to apply changes.').length, 2);
   assert.match(html, /thing-tabs .nav-link { color: #fff/);
+  assert(html.includes('var(--aa-recovery-colour, inherit)'));
+  assert(html.includes('.thing-recovery:hover { text-decoration: underline; }'));
+  assert(html.includes('.thing-recovery:focus-visible'));
 });
 
 
@@ -261,4 +264,290 @@ test('saved garage support is displayed without letting draft edits enable an un
   assert.equal(thingCards(source, [{ controllerId: 'mid', id: 'a', disabled: false }])[0].operational, false);
   source.status = 'partial'; source.things[0].operational = true;
   assert.equal(thingCards(source)[0].operational, false);
+});
+
+
+test('lighting tabs expose Disable, hide inversion, and permit removing a saved unsupported inversion', async () => {
+  const observations = ['on-off-light-capable', 'dimmable-light-capable'].map((capability, i) => ({
+    ...observation('light' + i), capability, operational: true,
+  }));
+  const cards = thingCards(result(observations));
+  assert.equal(cards.length, 0);
+  const initial = fixture();
+  initial[0].devices[0].things = [{ controllerId: 'mid', id: 'light0', invert: true, type: 'gate', disabled: false }];
+  const source = result([{ ...observations[0], status: 'invalid-override', operational: false }]);
+  const [bad] = thingCards(source, initial[0].devices[0].things);
+  const duplicate = thingCards(source, [...initial[0].devices[0].things, ...initial[0].devices[0].things])[0];
+  assert.equal(duplicate.removableType, false); assert.equal(duplicate.removableInvert, false);
+  assert.equal(bad.operational, false); assert.equal(bad.removableInvert, true); assert.equal(bad.removableType, true);
+  const draft = new Draft(initial, api());
+  await draft.editThing(0, 'mid', 'light0', 'invert', undefined);
+  const expected = globalThis.structuredClone(initial); delete expected[0].devices[0].things[0].invert;
+  assert.deepEqual(draft.snapshot(), expected);
+  await draft.editThing(0, 'mid', 'light0', 'type', undefined);
+  delete expected[0].devices[0].things[0].type;
+  assert.deepEqual(draft.snapshot(), expected);
+  assert.equal(thingCards(source, draft.snapshot()[0].devices[0].things)[0].operational, false);
+  const app = await readFile(new URL('../../homebridge-ui/public/app.mjs', import.meta.url), 'utf8');
+  assert(!app.includes('Garage/gate type'));
+  assert.doesNotMatch(app, /createElement\('select'\)/);
+  assert(app.includes('Remove incompatible settings'));
+  assert(!app.includes('Remove incompatible inversion override'));
+  assert(!app.includes('Remove incompatible type override'));
+  assert(app.includes('draft.removeThingSettings(controllerKey, thing.controllerId, thing.id, removableFields)'));
+  assert(app.includes('new window.MutationObserver(updateRecoveryColour)'));
+  assert(app.includes('themeObserver.disconnect()'));
+  assert(app.includes('contrast >= 4.5'));
+  assert(app.includes('btn btn-primary'));
+  assert(app.includes('remove.append(icon, \'Remove incompatible settings\')'));
+});
+
+test('lights-only state requires complete successful supported observations without exceptions', () => {
+  const lights = Array.from({ length: 120 }, (_, i) => ({ ...observation('l' + i),
+    capability: i % 2 ? 'dimmable-light-capable' : 'on-off-light-capable', operational: true }));
+  const source = result(lights);
+  assert.equal(lightsOnly(source), true); assert.deepEqual(thingCards(source), []);
+  for (const status of ['unavailable', 'loading', 'partial', 'absent', 'malformed']) {
+    assert.equal(lightsOnly({ ...source, status }), false);
+  }
+  for (const things of [[], [null], [lights[0], lights[0]], [{ ...lights[0], operational: false }],
+    [observation('garage')], [{ ...lights[0], status: 'ambiguous-lighting' }]]) {
+    assert.equal(lightsOnly(result(things)), false);
+  }
+  assert.equal(lightsOnly({ ...source, counts: { invalid: 1 } }), false);
+  assert.equal(lightsOnly(source, [{ controllerId: 'mid', id: 'l0', disabled: true }]), false);
+  assert.equal(lightsOnly(source, {}), false);
+});
+
+test('lighting value diagnostics preserve automatic discovery and saved safety verdicts', async () => {
+  for (const capability of ['on-off-light-capable', 'dimmable-light-capable']) {
+    const healthy = { ...observation('light'), capability, operational: true };
+    const invalid = { ...healthy, operational: false };
+    assert.equal(hasUnusableLightingValues(result([healthy])), false);
+    assert.equal(lightsOnly(result([healthy])), true);
+    assert.equal(hasUnusableLightingValues(result([invalid])), true);
+    assert.equal(lightsOnly(result([invalid])), false);
+    assert.deepEqual(thingCards(result([invalid])), []);
+
+    const mixed = result([invalid, observation('garage')]);
+    assert.equal(hasUnusableLightingValues(mixed), true);
+    assert.deepEqual(thingCards(mixed).map(t => t.id), ['garage']);
+
+    for (const status of ['excluded', 'ambiguous-lighting', 'invalid-override', 'unsupported']) {
+      assert.equal(hasUnusableLightingValues(result([{ ...invalid, status }])), false);
+    }
+    for (const status of ['loading', 'unavailable', 'partial', 'absent', 'malformed']) {
+      assert.equal(hasUnusableLightingValues({ status, things: [invalid] }), false);
+    }
+
+    const frozen = Object.freeze(result(Object.freeze([Object.freeze(invalid)])));
+    assert.equal(hasUnusableLightingValues(frozen), true);
+  }
+
+  assert.equal(hasUnusableLightingValues(result([])), false);
+  assert.equal(hasUnusableLightingValues(result([null])), false);
+  assert.equal(hasUnusableLightingValues(result([{ ...observation('garage'), operational: false }])), false);
+
+  const app = await readFile(new URL('../../homebridge-ui/public/app.mjs', import.meta.url), 'utf8');
+  assert(app.includes('if (hasUnusableLightingValues(result))'));
+  assert(app.includes('Some lights have invalid or unavailable controller values. These are not operational until valid values are reported.'));
+});
+
+test('offline invalid fields recover independently without changing saved peers', async () => {
+  const initial = fixture();
+  initial[0].devices[0].things[0] = { controllerId: 'mid', id: 'a', type: 'bad', invert: 'bad', disabled: true };
+  const source = { status: 'unavailable', things: [] };
+  const card = thingCards(source, initial[0].devices[0].things)[0];
+  assert.equal(card.removableType, true); assert.equal(card.removableInvert, true);
+  assert.equal(card.editable, false);
+  const draft = new Draft(initial, api());
+  await draft.editThing(0, 'mid', 'a', 'type', undefined);
+  await draft.editThing(0, 'mid', 'a', 'invert', undefined);
+  await draft.editThing(0, 'mid', 'a', 'disabled', false);
+  const expected = globalThis.structuredClone(initial);
+  expected[0].devices[0].things[0] = { controllerId: 'mid', id: 'a', disabled: false };
+  assert.deepEqual(draft.snapshot(), expected);
+  assert.equal(thingCards(source, draft.snapshot()[0].devices[0].things)[0].operational, false);
+});
+
+test('name ordering uses stable identity ties without changing saved overrides or garage types', async () => {
+  const source = result([{ ...observation('z'), name: 'Alpha' }, { ...observation('a'), name: 'alpha' },
+    { ...observation('b'), name: 'Beta' }]);
+  const overrides = [{ controllerId: 'mid', id: 'z', type: 'gate' }, { controllerId: 'mid', id: 'a', type: 'garage-door' }];
+  const before = JSON.stringify(overrides);
+  assert.deepEqual(thingCards(source, overrides).map(c => c.id), ['a', 'z', 'b']);
+  assert.equal(JSON.stringify(overrides), before);
+  const app = await readFile(new URL('../../homebridge-ui/public/app.mjs', import.meta.url), 'utf8');
+  assert(app.includes('heading.textContent = thing.name'));
+  assert(app.includes('Garage Door or Gate')); assert(app.includes('Dimmable Light'));
+  assert(app.includes('small text-muted mb-3'));
+  assert(app.includes('Independent movement and obstruction feedback is unavailable.'));
+});
+
+test('unknown capability preserves valid saved fields without weakening explicit recovery', () => {
+  const saved = [{ controllerId: 'mid', id: 'a', type: 'gate', invert: true }];
+  const before = globalThis.structuredClone(saved);
+
+  for (const status of ['loading', 'unavailable', 'absent', 'malformed', 'partial']) {
+    const [card] = thingCards({ status, things: [] }, saved);
+    assert.equal(card.removableType, false);
+    assert.equal(card.removableInvert, false);
+    assert.equal(card.operational, false);
+  }
+
+  const [unknown] = thingCards(result([
+    { ...observation('a'), capability: 'unknown', status: 'unsupported' },
+  ]), saved);
+  assert.equal(unknown.removableType, false);
+  assert.equal(unknown.removableInvert, false);
+
+  const [garage] = thingCards(result([observation('a')]), saved);
+  assert.equal(garage.removableType, false);
+  assert.equal(garage.removableInvert, false);
+
+  for (const capability of ['on-off-light-capable', 'dimmable-light-capable']) {
+    const light = { ...observation('a'), capability, status: 'invalid-override' };
+    const [incompatible] = thingCards(result([light]), saved);
+    assert.equal(incompatible.removableType, true);
+    assert.equal(incompatible.removableInvert, true);
+    assert.equal(incompatible.operational, false);
+
+    const [ambiguous] = thingCards(result([
+      { ...light, status: 'ambiguous-lighting' },
+    ]), saved);
+    assert.equal(ambiguous.removableType, false);
+    assert.equal(ambiguous.removableInvert, false);
+
+    const [duplicate] = thingCards(result([light]), [...saved, ...saved]);
+    assert.equal(duplicate.removableType, false);
+    assert.equal(duplicate.removableInvert, false);
+
+    const [nonInverted] = thingCards(result([
+      { ...light, status: 'automatic-candidate' },
+    ]), [{ controllerId: 'mid', id: 'a', invert: false }]);
+    assert.equal(nonInverted.removableInvert, false);
+  }
+
+  const offline = { status: 'unavailable', things: [] };
+
+  const [badType] = thingCards(offline, [
+    { controllerId: 'mid', id: 'a', type: 'invalid', invert: true },
+  ]);
+  assert.equal(badType.removableType, true);
+  assert.equal(badType.removableInvert, false);
+
+  const [badInvert] = thingCards(offline, [
+    { controllerId: 'mid', id: 'a', type: 'gate', invert: 'invalid' },
+  ]);
+  assert.equal(badInvert.removableType, false);
+  assert.equal(badInvert.removableInvert, true);
+
+  assert.deepEqual(saved, before);
+});
+
+
+test('combined recovery removes both incompatible fields in one draft update', async () => {
+  const initial = fixture();
+  const saved = initial[0].devices[0].things;
+  saved.push({
+    controllerId: 'mid', id: 'light', disabled: true, invert: true, type: 'gate',
+  });
+  const sent = [];
+  const host = api();
+  host.updatePluginConfig = async snapshot => {
+    sent.push(snapshot);
+  };
+  const draft = new Draft(initial, host);
+  const before = draft.snapshot();
+  const revision = draft.revision;
+
+  await draft.removeThingSettings(0, 'mid', 'light', ['invert', 'type']);
+
+  const expected = globalThis.structuredClone(before);
+  delete expected[0].devices[0].things[1].invert;
+  delete expected[0].devices[0].things[1].type;
+
+  assert.deepEqual(draft.snapshot(), expected);
+  assert.deepEqual(initial, before);
+  assert.equal(draft.revision, revision + 1);
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0], expected);
+
+  await draft.removeThingSettings(0, 'mid', 'light', ['invert', 'type']);
+  assert.equal(draft.revision, revision + 1);
+  assert.equal(sent.length, 1);
+});
+
+test('single-field recovery preserves valid fields and rejects unsafe field lists', async () => {
+  const initial = fixture();
+  initial[0].devices[0].things[0].type = 'gate';
+  const draft = new Draft(initial, api());
+  const revision = draft.revision;
+  const before = draft.snapshot();
+
+  for (const invalid of [
+    [], ['disabled'], ['controllerId'], ['id'], ['invert', 'disabled'],
+    ['type', 'type'], 'invert', null, new Array(1),
+  ]) {
+    assert.throws(
+      () => draft.removeThingSettings(0, 'mid', 'a', invalid),
+      /Invalid Thing recovery fields/,
+    );
+  }
+
+  assert.equal(draft.revision, revision);
+  assert.deepEqual(draft.snapshot(), before);
+
+  await draft.removeThingSettings(0, 'mid', 'a', ['type']);
+
+  const expected = globalThis.structuredClone(before);
+  delete expected[0].devices[0].things[0].type;
+  assert.deepEqual(draft.snapshot(), expected);
+  assert.equal(draft.revision, revision + 1);
+
+  await draft.removeThingSettings(0, 'mid', 'missing', ['type']);
+  assert.equal(draft.revision, revision + 1);
+  assert.deepEqual(draft.snapshot(), expected);
+});
+
+test('combined recovery retains identity protections and native Save failure handling', async () => {
+  const duplicate = fixture();
+  duplicate[0].devices[0].things.push({
+    controllerId: 'mid', id: 'a', type: 'gate',
+  });
+  const ambiguous = new Draft(duplicate, api());
+  const before = ambiguous.snapshot();
+
+  assert.throws(
+    () => ambiguous.removeThingSettings(0, 'mid', 'a', ['invert', 'type']),
+    /Ambiguous Thing override/,
+  );
+  assert.deepEqual(ambiguous.snapshot(), before);
+  assert.equal(ambiguous.revision, 0);
+
+  const initial = fixture();
+  initial[0].devices[0].things[0].type = 'gate';
+  let saveEnabled = true;
+  let attempts = 0;
+
+  const draft = new Draft(initial, {
+    enableSaveButton() {
+      saveEnabled = true;
+    },
+    disableSaveButton() {
+      saveEnabled = false;
+    },
+    async updatePluginConfig() {
+      attempts++;
+      throw new Error('Host update failed');
+    },
+  });
+
+  await draft.removeThingSettings(0, 'mid', 'a', ['invert', 'type']);
+
+  assert.equal(attempts, 1);
+  assert.equal(draft.failed, true);
+  assert.equal(saveEnabled, false);
+  assert.equal(draft.revision, 1);
+  assert.equal(draft.sent, 0);
 });

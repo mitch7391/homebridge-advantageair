@@ -38,7 +38,7 @@ test('DIP categories enable only garage/gate endpoints, without requiring a type
       const configured = read(data, [config({ type })]).things[0];
       assert.equal(configured.status, decision ? 'confirmed-candidate' : 'invalid-override');
       assert.equal(configured.value.status, decision ? 'valid' : 'unavailable');
-      assert.equal(configured.qualification, decision ? 'supported' : 'unqualified');
+      assert.equal(configured.qualification, [3, 4, 5, 10].includes(dip) ? 'supported' : 'unqualified');
       assert.equal(configured.operational, decision);
     }
   }
@@ -86,9 +86,9 @@ test('blind, light and relay capability never grants position, speed, electrical
     const t = read(snapshot({ t1: raw })).things[0];
     assert.deepEqual(t.value, { status: 'valid', reportedValue: 100, logicalValue: 100, physicalState: 'unknown' });
     assert.equal(t.observation.reported.dimPercent, 50);
-    assert.equal(t.operational, false);
+    assert.equal(t.operational, dip === 4 || dip === 5);
     raw.value = 50;
-    assert.equal(read(snapshot({ t1: raw })).things[0].value.status, 'invalid');
+    assert.equal(read(snapshot({ t1: raw })).things[0].value.status, dip === 5 ? 'valid' : 'invalid');
   }
   for (const type of ['relay-switch', 'relay-fan', 'relay-light', 'outlet', 'blind']) {
     assert.equal(read(snapshot({ t1: record('t1', 8) }), [config({ type })]).configurationStatus, 'invalid');

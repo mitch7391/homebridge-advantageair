@@ -1,6 +1,6 @@
 /* global window, document */
 import { Draft, validate, DraftStatusPresentation } from './draft.mjs';
-import { DiscoverySession, ThingSelection, thingCards } from './discovery.mjs';
+import { DiscoverySession, ThingSelection, thingCards, lightsOnly, hasUnusableLightingValues } from './discovery.mjs';
 
 const api = window.homebridge;
 api.disableSaveButton();
@@ -127,15 +127,74 @@ try {
     container.append(wrapper);
   }
 
+  // Presentation only: derive the recovery action colour from the native theme.
+  function updateRecoveryColour() {
+    const button = document.getElementById('thing-recover-settings');
+    if (!button) {
+      return;
+    }
+    button.style.removeProperty('--aa-recovery-colour');
+
+    const rgb = value => {
+      const match = value.match(/^rgb\(\s*(\d+),\s*(\d+),\s*(\d+)\s*\)$/);
+      return match ? match.slice(1).map(Number) : undefined;
+    };
+
+    const probe = document.createElement('button');
+    probe.type = 'button';
+    probe.className = 'btn btn-primary';
+    probe.hidden = true;
+    probe.style.display = 'none';
+    button.parentElement.append(probe);
+
+    let accent;
+    try {
+      accent = rgb(window.getComputedStyle(probe).backgroundColor);
+    } finally {
+      probe.remove();
+    }
+
+    const foreground = rgb(window.getComputedStyle(button.parentElement).color);
+    const background = rgb(window.getComputedStyle(document.body).backgroundColor);
+    if (!accent || !foreground || !background) {
+      return;
+    }
+
+    const luminance = ([red, green, blue]) => {
+      const linear = channel => {
+        const value = channel / 255;
+        return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+      };
+      return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue);
+    };
+
+    const backdrop = luminance(background);
+    const preferred = document.body.classList.contains('dark-mode') ? 65 : 100;
+
+    // Blend towards native foreground until normal text has sufficient contrast.
+    for (let weight = preferred; weight >= 0; weight -= 5) {
+      const mixed = accent.map((channel, index) =>
+        Math.round((channel * weight + foreground[index] * (100 - weight)) / 100));
+      const light = luminance(mixed);
+      const contrast = (Math.max(light, backdrop) + 0.05) / (Math.min(light, backdrop) + 0.05);
+      if (contrast >= 4.5) {
+        button.style.setProperty('--aa-recovery-colour', 'rgb(' + mixed.join(', ') + ')');
+        return;
+      }
+    }
+  }
+
   function renderThings() {
     const focused = document.activeElement;
     const restoreFocus = document.getElementById('inventory').contains(focused) ? focused?.id : undefined;
     const result = discovery.view(draft.keys[draft.selected], draft.block().devices?.[draft.selected]);
-    const summary = result.status === 'loading' ? 'Loading Things...'
-      : result.status === 'present' ? (result.things.length ? '' : 'No Things found.')
-        : result.status === 'partial' ? 'Some Things could not be identified. Saved settings are retained.'
-          : result.status === 'absent' ? 'No Things reported. Saved settings are retained.'
-            : 'Things are unavailable. Saved settings are retained.';
+    const overrides = draft.block().devices?.[draft.selected]?.things;
+    const summary = lightsOnly(result, overrides) ? 'Lights are automatically discovered and require no configuration.'
+      : result.status === 'loading' ? 'Loading Things...'
+        : result.status === 'present' ? (result.things.length ? '' : 'No Things found.')
+          : result.status === 'partial' ? 'Some Things could not be identified. Saved settings are retained.'
+            : result.status === 'absent' ? 'No Things reported. Saved settings are retained.'
+              : 'Things are unavailable. Saved settings are retained.';
     const summaryLabel = document.getElementById('inventory-label');
     summaryLabel.textContent = summary;
     summaryLabel.hidden = !summary;
@@ -186,73 +245,96 @@ try {
       }
       panel.setAttribute('aria-labelledby', tab.id);
       const heading = document.createElement('h3');
-      heading.className = 'h5';
+      heading.className = 'h5 mb-1';
       heading.textContent = thing.name;
       const details = document.createElement('p');
+      details.className = 'small text-muted mb-3';
       details.textContent = {
-        'blind-capable': 'Blind', 'garage-gate-capable': 'Garage door or gate', 'relay-capable': 'Relay',
-        'on-off-light-capable': 'Light', 'dimmable-light-capable': 'Dimmable light',
+        'blind-capable': 'Blind', 'garage-gate-capable': 'Garage Door or Gate', 'relay-capable': 'Relay',
+        'on-off-light-capable': 'Light', 'dimmable-light-capable': 'Dimmable Light',
       }[thing.capability] || 'Device type unavailable';
       panel.append(heading, details);
-      const problem = !thing.editable ? 'These settings cannot safely be edited. Existing settings are retained.'
-        : thing.configurationStatus === 'incompatible type' ? 'The saved device type does not match this Thing.'
-          : thing.discoveryStatus === 'unavailable' ? 'This Thing is unavailable. Saved settings are retained.' : '';
+      if (thing.capability === 'garage-gate-capable') {
+        const limitation = document.createElement('p');
+        limitation.className = 'small text-muted';
+        limitation.textContent = 'Independent movement and obstruction feedback is unavailable.';
+        panel.append(limitation);
+      }
+      const removableFields = [
+        ['invert', thing.removableInvert],
+        ['type', thing.removableType],
+      ].filter(([, removable]) => removable).map(([field]) => field);
+
+      const problem = removableFields.length ? 'Some saved settings are invalid or not supported by this Thing.'
+        : !thing.editable ? 'These settings cannot safely be edited. Existing settings are retained.'
+          : thing.configurationStatus === 'incompatible type' ? 'The saved device type does not match this Thing.'
+            : thing.discoveryStatus === 'unavailable' ? 'This Thing is unavailable. Saved settings are retained.' : '';
       if (problem) {
         const message = document.createElement('p');
         message.textContent = problem;
         panel.append(message);
       }
+      if (removableFields.length) {
+        const remove = document.createElement('button');
+        remove.id = 'thing-recover-settings';
+        remove.type = 'button';
+        remove.className = 'btn btn-sm thing-recovery mb-3';
+        const ns = 'http://www.w3.org/2000/svg';
+        const icon = document.createElementNS(ns, 'svg');
+        for (const [key, value] of Object.entries({
+          viewBox: '0 0 24 24', width: '16', height: '16', fill: 'none',
+          stroke: 'currentColor', 'stroke-width': '2',
+          'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+          'aria-hidden': 'true', focusable: 'false',
+        })) {
+          icon.setAttribute(key, value);
+        }
+        const glyph = document.createElementNS(ns, 'path');
+        glyph.setAttribute(
+          'd',
+          'M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94z',
+        );
+        icon.append(glyph);
+        remove.append(icon, 'Remove incompatible settings');
+        remove.addEventListener('click', () => {
+          void draft.removeThingSettings(controllerKey, thing.controllerId, thing.id, removableFields);
+          renderThings();
+        });
+        panel.append(remove);
+      }
       const options = [
-        ...((thing.capability === 'garage-gate-capable' || thing.override?.type) ? [['type', 'Garage/gate type']] : []),
         ['disabled', 'Disable Thing'],
-        ['invert', 'Invert'],
+        ...(['garage-gate-capable', 'blind-capable', 'relay-capable'].includes(thing.capability) ? [['invert', 'Invert']] : []),
       ];
       for (const [key, labelText] of options) {
         const label = document.createElement('label');
         label.className = 'd-block mb-2';
-        const input = document.createElement(key === 'type' ? 'select' : 'input');
+        const input = document.createElement('input');
         input.id = 'thing-option-' + key;
         input.disabled = !thing.editable;
-        if (key === 'type') {
-          input.className = 'form-select';
-          for (const [value, text] of [['', 'Garage door (default)'], ['garage-door', 'Garage door'], ['gate', 'Gate']]) {
-            const option = document.createElement('option');
-            option.value = value;
-            option.textContent = text;
-            input.append(option);
-          }
-          input.value = thing.override?.type || '';
-        } else {
-          input.type = 'checkbox';
-          input.className = 'form-check-input';
-          input.checked = thing.override?.[key] === true;
-        }
+        input.type = 'checkbox';
+        input.className = 'form-check-input';
+        input.checked = thing.override?.[key] === true;
         const wrapper = document.createElement('div');
         wrapper.className = 'mb-3';
         label.htmlFor = input.id;
-        if (key === 'type') {
-          label.className = 'form-label';
-          label.textContent = labelText;
-          wrapper.append(label, input);
-        } else {
-          label.className = 'hb-uix-switch';
-          const text = document.createElement('span');
-          text.textContent = labelText;
-          const graphic = document.createElement('span');
-          graphic.className = 'hb-uix-slider hb-uix-round';
-          graphic.setAttribute('aria-hidden', 'true');
-          label.append(input, text, graphic);
-          const hint = document.createElement('small');
-          hint.className = 'form-text';
-          hint.id = input.id + '-help';
-          hint.textContent = key === 'disabled' ? 'Exclude this Thing from Apple Home.'
-            : 'Reverse the reported on/off or open/closed states.';
-          input.setAttribute('aria-describedby', hint.id);
-          wrapper.append(label, hint);
-        }
+        label.className = 'hb-uix-switch';
+        const text = document.createElement('span');
+        text.textContent = labelText;
+        const graphic = document.createElement('span');
+        graphic.className = 'hb-uix-slider hb-uix-round';
+        graphic.setAttribute('aria-hidden', 'true');
+        label.append(input, text, graphic);
+        const hint = document.createElement('small');
+        hint.className = 'form-text';
+        hint.id = input.id + '-help';
+        hint.textContent = key === 'disabled' ? 'Exclude this Thing from Apple Home.'
+          : 'Reverse open/closed commands and feedback.';
+        input.setAttribute('aria-describedby', hint.id);
+        wrapper.append(label, hint);
         input.addEventListener('change', () => {
           void draft.editThing(controllerKey, thing.controllerId, thing.id, key,
-            key === 'type' ? input.value || undefined : input.checked);
+            input.checked);
           renderThings();
           document.getElementById(input.id)?.focus({ preventScroll: true });
         });
@@ -266,10 +348,17 @@ try {
       warning.textContent = 'Discovery includes unsupported, ambiguous or invalid records. These are not operational; saved exceptions are retained.';
       list.append(warning);
     }
+    if (hasUnusableLightingValues(result)) {
+      const warning = document.createElement('p');
+      warning.className = 'small';
+      warning.textContent = 'Some lights have invalid or unavailable controller values. These are not operational until valid values are reported.';
+      list.append(warning);
+    }
     list.append(tabs);
     if (cards.length) {
       list.append(panel);
     }
+    updateRecoveryColour();
     if (restoreFocus) {
       (document.getElementById(restoreFocus) || tabs.querySelector('[aria-selected="true"]'))?.focus({ preventScroll: true });
     }
@@ -381,6 +470,9 @@ try {
   document.getElementById('things').addEventListener('toggle', event => draft.toggleThings(event.target.open));
   discovery = new DiscoverySession(config, draft.keys, (path, body) => api.request(path, body), renderThings);
   render();
+  const themeObserver = new window.MutationObserver(updateRecoveryColour);
+  themeObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  window.addEventListener('pagehide', () => themeObserver.disconnect(), { once: true });
   window.addEventListener('pagehide', () => discovery.close(), { once: true });
   void discovery.start();
 } catch {

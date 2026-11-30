@@ -10,6 +10,7 @@ export type ThingEndpoint = 0 | 100;
 export interface ThingCommandPolicy {
   overrides: () => unknown;
   garageDoors?: boolean;
+  lighting?: boolean;
   qualifies: (identity: string) => boolean;
   onConfirmation?: (event: { identity: string; on: boolean; outcome: 'confirmed' | 'unchanged'; superseded: boolean }) => void;
 }
@@ -35,7 +36,7 @@ export function eligibleThing(state: ControllerPollState, identity: string,
   validateSystemData(state.data);
   const projection = configureThings(state, policy.overrides());
   const thing = projection.things.find(t => t.identity === identity);
-  const supported = policy.garageDoors === true ? thing?.operational === true
+  const supported = policy.garageDoors === true ? thing?.operational === true && thing.observation?.capability === 'garage-gate-capable'
     : thing?.status === 'automatic-candidate' && thing.observation?.capability === 'relay-capable'
       && policy.qualifies(identity) === true;
   if (projection.discovery.status !== 'present' || !thing || thing.value.status !== 'valid' || !supported) {
