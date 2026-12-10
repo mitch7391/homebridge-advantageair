@@ -319,7 +319,7 @@ const requestListener = function (req, res)
       }
       case "/setThings":
       {
-         // Synthetic lighting contract: one keyed record, no implicit endpoint fallback.
+         // Synthetic lighting and blind endpoint contract: one keyed record, no implicit endpoint fallback.
          try {
             if (req.method !== 'GET' || stack_g.length === 0) throw new Error('Invalid request');
             const body = JSON.parse(url.parse(req.url, true).query.json);
@@ -329,10 +329,11 @@ const requestListener = function (req, res)
             const record = stack_g[0].myAirData.myThings?.things?.[id];
             if (!/^[a-zA-Z0-9_-]{1,64}$/.test(id) || !update || Array.isArray(update)
                || Object.keys(update).sort().join(',') !== 'id,value' || update.id !== id || record?.id !== id
-               || ![4, 5].includes(record.channelDipState) || !Number.isInteger(update.value)
+               || ![1, 2, 4, 5].includes(record.channelDipState) || !Number.isInteger(update.value)
                || update.value < 0 || update.value > 100
-               || (record.channelDipState === 4 && ![0, 100].includes(update.value))) throw new Error('Invalid lighting command');
-            console.log('/setThings ' + id + ' value ' + update.value + '%');
+               || ([1, 2, 4].includes(record.channelDipState) && ![0, 100].includes(update.value))) throw new Error('Invalid lighting command');
+            console.log('/setThings ' + id + ([1, 2].includes(record.channelDipState)
+               ? ' endpoint ' + update.value : ' value ' + update.value + '%'));
             record.value = update.value;
             stack_g[0].getSystemData = JSON.stringify(stack_g[0].myAirData);
             res.writeHead(200, { 'Content-Type': 'application/json' });

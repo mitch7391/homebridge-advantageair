@@ -162,7 +162,7 @@ test('Thing presentation uses native switches, concise labels and one developmen
   assert(app.includes('Reverse open/closed commands and feedback'));
   assert.match(app, /'zoneControlType', 'port'/);
   assert.doesNotMatch(app, /Saved observation safety:|Physical state unknown|toLocaleTimeString|—/);
-  assert.equal(html.split('Supported Things are automatically added to Apple Home. Save and restart to apply changes.').length, 2);
+  assert.equal(html.split('Supported garage doors, gates, blinds and lights use native HomeKit controls after saving and restarting.').length, 2);
   assert.match(html, /thing-tabs .nav-link { color: #fff/);
   assert(html.includes('var(--aa-recovery-colour, inherit)'));
   assert(html.includes('.thing-recovery:hover { text-decoration: underline; }'));
@@ -550,4 +550,279 @@ test('combined recovery retains identity protections and native Save failure han
   assert.equal(saveEnabled, false);
   assert.equal(draft.revision, 1);
   assert.equal(draft.sent, 0);
+});
+
+
+for (const dip of [1, 2]) {
+  test('supported blind presentation and sparse draft DIP ' + dip, async () => {
+    const source = result([{ ...observation('blind'), capability: 'blind-capable', operational: true, qualification: 'supported', dip }]);
+    const before = globalThis.structuredClone(source);
+    const card = thingCards(source)[0]; assert.equal(card.qualification, 'supported'); assert.equal(card.operational, true);
+    assert.equal(card.override, undefined); assert.equal(lightsOnly(source), false); assert.deepEqual(source, before);
+    assert.equal(thingCards(source, [{ controllerId: 'mid', id: 'blind', type: 'gate' }])[0].operational, false);
+    const initial = fixture(); const draft = new Draft(initial, api());
+    await draft.editThing(0, 'mid', 'blind', 'invert', true);
+    await draft.editThing(0, 'mid', 'blind', 'disabled', true);
+    assert.deepEqual(draft.snapshot()[0].devices[0].things.at(-1), { controllerId: 'mid', id: 'blind', invert: true, disabled: true });
+    await draft.editThing(0, 'mid', 'blind', 'disabled', undefined);
+    assert.deepEqual(draft.snapshot()[0].devices[0].things.at(-1), { controllerId: 'mid', id: 'blind', invert: true });
+    await draft.editThing(0, 'mid', 'blind', 'invert', undefined);
+    assert.deepEqual(draft.snapshot(), initial);
+  });
+}
+test('blind wording exposes configuration only and preserves wrapping native switches', async () => {
+  const html = await readFile(new URL('../../homebridge-ui/public/index.html', import.meta.url), 'utf8');
+  const app = await readFile(new URL('../../homebridge-ui/public/app.mjs', import.meta.url), 'utf8');
+  assert.match(html, /garage doors, gates, blinds and lights use native HomeKit controls/);
+  assert.match(app, /'blind-capable': 'Blind'/); assert.match(app, /physical position and movement feedback are unavailable/);
+  assert(app.includes('!input.checked && thing.capability === \'blind-capable\' ? undefined : input.checked'));
+  assert.doesNotMatch(app, /HoldPosition|TargetPosition|setThings|requestThingBlind/);
+});
+
+// 3D.4-R2 regression coverage: saved blind overrides across draft sessions.
+function r2DraftHost(initial) {
+  const sent = [];
+  const host = {
+    enabled: false,
+    enableSaveButton() {
+      this.enabled = true;
+    },
+    disableSaveButton() {
+      this.enabled = false;
+    },
+    async updatePluginConfig(snapshot) {
+      sent.push(globalThis.structuredClone(snapshot));
+    },
+  };
+  return { draft: new Draft(initial, host), sent, host };
+}
+
+function r2Config(overrides) {
+  const initial = fixture();
+  initial[0].devices[0].things = overrides;
+  return initial;
+}
+
+function r2AssertDelivered(session, expected) {
+  assert.deepEqual(session.draft.snapshot(), expected);
+  assert.deepEqual(session.sent.at(-1), expected);
+  assert.equal(session.draft.sent, session.draft.revision);
+  assert.equal(session.host.enabled, true);
+}
+
+for (const field of ['invert', 'disabled']) {
+  test('R2 saved blind clears final ' + field + ' after reopening', async () => {
+    const initial = r2Config([]);
+    const original = globalThis.structuredClone(initial);
+    const first = r2DraftHost(initial);
+
+    await first.draft.editThing(0, 'mid', 'a', field, true);
+
+    const saved = globalThis.structuredClone(first.sent.at(-1));
+    const savedBefore = globalThis.structuredClone(saved);
+    const reopened = r2DraftHost(saved);
+
+    assert.deepEqual(saved[0].devices[0].things,
+      [{ controllerId: 'mid', id: 'a', [field]: true }]);
+    assert.equal(reopened.sent.length, 0);
+
+    await reopened.draft.editThing(0, 'mid', 'a', field, undefined, true);
+
+    r2AssertDelivered(reopened, original);
+    assert.equal(reopened.sent.length, 1);
+    assert.deepEqual(saved, savedBefore);
+    assert.deepEqual(initial, original);
+  });
+}
+
+for (const firstField of ['invert', 'disabled']) {
+  test('R2 combined saved blind preserves remaining setting when clearing ' + firstField, async () => {
+    const secondField = firstField === 'invert' ? 'disabled' : 'invert';
+    const initial = r2Config([{ controllerId: 'mid', id: 'a', invert: true, disabled: true }]);
+    const original = globalThis.structuredClone(initial);
+    const session = r2DraftHost(initial);
+
+    await session.draft.editThing(0, 'mid', 'a', firstField, undefined, true);
+
+    const intermediate = globalThis.structuredClone(original);
+    delete intermediate[0].devices[0].things[0][firstField];
+    r2AssertDelivered(session, intermediate);
+
+    await session.draft.editThing(0, 'mid', 'a', secondField, undefined, true);
+
+    const expected = globalThis.structuredClone(original);
+    expected[0].devices[0].things = [];
+    r2AssertDelivered(session, expected);
+    assert.equal(session.sent.length, 2);
+    assert.deepEqual(initial, original);
+  });
+}
+
+test('R2 online offline online lifecycle removes both saved blind exceptions', async () => {
+  const controllerId = 'lab-myplace-extras';
+  const initial = r2Config([]);
+  initial[0].devices[1].things = [{ controllerId: 'other', id: 'blind1', type: 'gate' }];
+  const original = globalThis.structuredClone(initial);
+  const online = r2DraftHost(initial);
+  const observed = result(['blind1', 'blind2'].map(id => ({
+    ...observation(id), controllerId, capability: 'blind-capable', operational: true,
+  })));
+
+  await online.draft.editThing(0, controllerId, 'blind1', 'invert', true);
+  await online.draft.editThing(0, controllerId, 'blind2', 'invert', true);
+  await online.draft.editThing(0, controllerId, 'blind2', 'disabled', true);
+
+  const firstSaved = globalThis.structuredClone(online.sent.at(-1));
+  const firstSavedBefore = globalThis.structuredClone(firstSaved);
+  assert.deepEqual(firstSaved[0].devices[0].things, [
+    { controllerId, id: 'blind1', invert: true },
+    { controllerId, id: 'blind2', invert: true, disabled: true },
+  ]);
+
+  const offline = r2DraftHost(firstSaved);
+  const offlineCards = thingCards(
+    { status: 'unavailable', things: [] },
+    offline.draft.block().devices[0].things,
+  );
+  assert.equal(offlineCards.length, 2);
+  assert(offlineCards.every(card => card.capability === 'unknown' && card.editable));
+  assert.equal(offline.sent.length, 0);
+
+  // Unknown capability must retain the existing conservative edit behavior.
+  await offline.draft.editThing(0, controllerId, 'blind2', 'disabled', false);
+
+  const secondSaved = globalThis.structuredClone(offline.sent.at(-1));
+  assert.deepEqual(secondSaved[0].devices[0].things, [
+    { controllerId, id: 'blind1', invert: true },
+    { controllerId, id: 'blind2', invert: true, disabled: false },
+  ]);
+  assert.deepEqual(firstSaved, firstSavedBefore);
+
+  const secondSavedBefore = globalThis.structuredClone(secondSaved);
+  const recovered = r2DraftHost(secondSaved);
+  const recoveredCards = thingCards(observed, recovered.draft.block().devices[0].things);
+  assert.equal(recoveredCards.length, 2);
+  assert(recoveredCards.every(card =>
+    card.capability === 'blind-capable' && card.discoveryStatus === 'present' && card.editable));
+  assert.equal(recovered.sent.length, 0);
+  assert.deepEqual(recovered.draft.snapshot(), secondSavedBefore);
+
+  for (const id of ['blind1', 'blind2']) {
+    await recovered.draft.editThing(0, controllerId, id, 'invert', undefined, true);
+  }
+
+  r2AssertDelivered(recovered, original);
+  assert.equal(recovered.sent.length, 2);
+  assert.deepEqual(secondSaved, secondSavedBefore);
+  assert.deepEqual(initial, original);
+  assert(thingCards(observed, recovered.draft.block().devices[0].things)
+    .every(card => card.override === undefined));
+  assert.deepEqual(thingCards({ status: 'unavailable', things: [] },
+    recovered.draft.block().devices[0].things), []);
+});
+
+for (const defaults of [{}, { invert: false, disabled: false }]) {
+  test('R2 explicit blind clear removes saved redundant fields ' + JSON.stringify(defaults), async () => {
+    const initial = r2Config([{ controllerId: 'mid', id: 'a', ...defaults }]);
+    const original = globalThis.structuredClone(initial);
+    const session = r2DraftHost(initial);
+    const expected = globalThis.structuredClone(initial);
+    expected[0].devices[0].things = [];
+
+    await session.draft.editThing(0, 'mid', 'a', 'invert', undefined, true);
+
+    r2AssertDelivered(session, expected);
+    assert.equal(session.sent.length, 1);
+    const revision = session.draft.revision;
+
+    await session.draft.editThing(0, 'mid', 'a', 'invert', undefined, true);
+
+    assert.equal(session.sent.length, 1);
+    assert.equal(session.draft.revision, revision);
+    assert.deepEqual(session.draft.snapshot(), expected);
+    assert.deepEqual(initial, original);
+  });
+}
+
+test('R2 scoped blind clearing preserves legacy and unknown fields defensively', async () => {
+  // Exercise the Draft boundary directly. Unknown fields may make a UI card
+  // non-editable; this does not authorise editing such a card.
+  for (const retained of [
+    { type: 'gate' },
+    { future: { keep: [1, 2] } },
+    { type: 'garage-door', future: null },
+  ]) {
+    const initial = r2Config([
+      { controllerId: 'mid', id: 'a', invert: true, ...retained },
+      { controllerId: 'replacement', id: 'a', invert: true, disabled: false },
+    ]);
+    const original = globalThis.structuredClone(initial);
+    const session = r2DraftHost(initial);
+    const expected = globalThis.structuredClone(initial);
+    delete expected[0].devices[0].things[0].invert;
+
+    await session.draft.editThing(0, 'mid', 'a', 'invert', undefined, true);
+
+    r2AssertDelivered(session, expected);
+    assert.equal(session.sent.length, 1);
+    assert.deepEqual(initial, original);
+  }
+});
+
+test('R2 same-session blind clearing restores originally absent Things collection', async () => {
+  const initial = fixture();
+  delete initial[0].devices[0].things;
+  const original = globalThis.structuredClone(initial);
+  const session = r2DraftHost(initial);
+
+  await session.draft.editThing(0, 'mid', 'a', 'disabled', true);
+  await session.draft.editThing(0, 'mid', 'a', 'disabled', undefined, true);
+
+  r2AssertDelivered(session, original);
+  assert.equal(Object.hasOwn(session.draft.block().devices[0], 'things'), false);
+  assert.equal(session.sent.length, 2);
+  assert.deepEqual(initial, original);
+});
+
+test('R2 generic Thing edits retain existing preservation and explicit false semantics', async () => {
+  const initial = r2Config([
+    { controllerId: 'mid', id: 'door', invert: true },
+    { controllerId: 'mid', id: 'light', disabled: true },
+    { controllerId: 'mid', id: 'unavailable', disabled: true, invert: true },
+  ]);
+  const original = globalThis.structuredClone(initial);
+  const session = r2DraftHost(initial);
+
+  await session.draft.editThing(0, 'mid', 'door', 'invert', undefined);
+  await session.draft.editThing(0, 'mid', 'light', 'disabled', false);
+  await session.draft.editThing(0, 'mid', 'unavailable', 'disabled', false);
+
+  const expected = globalThis.structuredClone(original);
+  expected[0].devices[0].things = [
+    { controllerId: 'mid', id: 'door' },
+    { controllerId: 'mid', id: 'light', disabled: false },
+    { controllerId: 'mid', id: 'unavailable', disabled: false, invert: true },
+  ];
+
+  r2AssertDelivered(session, expected);
+  assert.equal(session.sent.length, 3);
+  assert.deepEqual(initial, original);
+});
+
+test('R2 discarded blind draft leaves the saved configuration unchanged on reopening', async () => {
+  const saved = r2Config([]);
+  const original = globalThis.structuredClone(saved);
+  const abandoned = r2DraftHost(saved);
+
+  await abandoned.draft.editThing(0, 'mid', 'a', 'invert', true);
+  assert.equal(abandoned.sent.length, 1);
+  assert.notDeepEqual(abandoned.draft.snapshot(), original);
+
+  // Model Cancel by discarding the host draft and reopening the saved input.
+  const reopened = r2DraftHost(saved);
+  assert.deepEqual(reopened.draft.snapshot(), original);
+  assert.deepEqual(saved, original);
+  assert.equal(reopened.sent.length, 0);
+  assert.equal(reopened.draft.revision, 0);
+  assert.equal(reopened.host.enabled, true);
 });

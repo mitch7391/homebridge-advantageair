@@ -61,7 +61,7 @@ async function setup(t, overrides) {
 
 test('DIP 3/10 automatically create independent native doors alongside lights with zero aircons', async t => {
   const c = await setup(t);
-  assert.equal(c.platform.accessories.size, 8);
+  assert.equal(c.platform.accessories.size, 10);
   for (const [id, open] of [['garage1', false], ['gate1', true]]) {
     assert(c.accessory(id));
     assert.equal(await c.char(id, 'CurrentDoorState').handleGetRequest(), open ? 0 : 1);

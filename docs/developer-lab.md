@@ -208,7 +208,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Stop failed; inspect the output.' }
 This uses the same simulator, historical `/setLight` endpoint, normal polling,
 and managed Homebridge workers. The fixture has `aircons: {}`, two relay lights
 (Porch Light, Utility Light), and two dimmers (Living Light, Bedroom Light).
-The eight-accessory inventory also includes Garden Light (DIP 4) and Patio Dimmer (DIP 5).
+The ten-accessory inventory includes Garden Light (DIP 4) and Patio Dimmer (DIP 5).
 It also contains Garage Door (DIP 3, initially Closed) and Driveway Gate (DIP 10, initially Open), with independent IDs garage1 and gate1. No type overrides are required. It is a synthetic standalone topology assembled
 from the existing sanitised light patterns, not a real standalone capture.
 
@@ -277,8 +277,8 @@ lighting capability and integer range. DIP 4 accepts endpoints only; DIP 5 accep
 /setLight remain separate. This is an explicit synthetic contract, not hardware evidence.
 
 After separate functional-lab approval:
-1. Start the existing Extras profile with the reviewed candidate and verify eight
-   accessories: four ordinary lights, two Things lights and two garage/gate Things.
+1. Start the existing Extras profile with the reviewed candidate and verify ten
+   accessories: four ordinary lights, two Things lights, two garage/gate Things and two blinds.
 2. In Apple Home, exercise On/Off and 1%, 65%, 100% and zero brightness. On from Off
    should request 100%; On while positive must not reset its level. Verify both
    On/Brightness callback orders and rapid Off/brightness changes against logs.
@@ -295,3 +295,27 @@ Cross-collection collisions in tests are defensive synthetic scenarios, not proo
 of dual physical representation. Keep the compatibility harness Things-free with
 12 native / 13 total HAP accessories. Integrated Homebridge 1.x Things coverage and
 physical DIP 4/5 endpoint/readback verification remain later qualification gates.
+
+
+### Blind commissioning preparation (not yet commissioned)
+
+The current Extras fixture retains its controller MID and zero-aircon topology.
+It contains four ordinary lights, two Things lights, garage and gate, plus Bedroom
+Blind (blind1, DIP 1, initially closed endpoint) and Living Room Blind (blind2,
+DIP 2, initially open endpoint): ten native accessories. Earlier eight-accessory
+commissioning records above describe the earlier fixture, not blind qualification.
+
+Use the existing managed lab procedure only in a separately authorised session.
+Verify its actual loopback listener before sending any synthetic request. For an
+external endpoint change, use that verified http://127.0.0.1:<port>/setThings URL
+with URL-encoded JSON {"blind1":{"id":"blind1","value":100}}. Never substitute
+a physical controller address. Repeated blind2 endpoint requests are traced
+individually and do not simulate Stop or mechanical motion. The simulator receives
+raw endpoints; inversion belongs only to the plugin.
+
+Later acceptance: verify discovery and native presentation; open/closed targets;
+intermediate target rejection; inversion; exclusion/re-enable; external endpoint
+readback; DIP 2 repeats; restart/cache identity; outage/recovery; mixed HVAC,
+ordinary lighting, Things lighting and garage/gate operation; and the configuration
+UI in light and dark themes. Current automated simulator checks are not interactive
+Apple Home commissioning or evidence of physical firmware behaviour.

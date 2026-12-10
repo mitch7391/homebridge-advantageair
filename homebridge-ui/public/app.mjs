@@ -254,6 +254,12 @@ try {
         'on-off-light-capable': 'Light', 'dimmable-light-capable': 'Dimmable Light',
       }[thing.capability] || 'Device type unavailable';
       panel.append(heading, details);
+      if (thing.capability === 'blind-capable') {
+        const limitation = document.createElement('p');
+        limitation.className = 'small text-muted';
+        limitation.textContent = 'Open/closed controller endpoints only; physical position and movement feedback are unavailable.';
+        panel.append(limitation);
+      }
       if (thing.capability === 'garage-gate-capable') {
         const limitation = document.createElement('p');
         limitation.className = 'small text-muted';
@@ -333,8 +339,10 @@ try {
         input.setAttribute('aria-describedby', hint.id);
         wrapper.append(label, hint);
         input.addEventListener('change', () => {
+          const clearBlindDefaults = !input.checked && thing.editable && thing.capability === 'blind-capable'
+            && ['present', 'partial'].includes(thing.discoveryStatus);
           void draft.editThing(controllerKey, thing.controllerId, thing.id, key,
-            input.checked);
+            !input.checked && thing.capability === 'blind-capable' ? undefined : input.checked, clearBlindDefaults);
           renderThings();
           document.getElementById(input.id)?.focus({ preventScroll: true });
         });

@@ -63,7 +63,7 @@ async function setup(t, options = {}) {
   return { api, platform, config, data, model, writes, removed, registered, advance, accessory, char, id };
 }
 test('automatic Lightbulbs have distinct native identities and no unwanted brightness or garage service', async t => {
-  const f = await setup(t); assert.equal(f.platform.accessories.size, 8);
+  const f = await setup(t); assert.equal(f.platform.accessories.size, 10);
   assert.equal(f.accessory('thingLight').context.advantageAirThingLight, true);
   assert.equal(f.accessory('thingDimmer').context.lightDimmer, true);
   assert.equal(f.accessory('thingLight').getService(f.api.hap.Service.GarageDoorOpener), undefined);

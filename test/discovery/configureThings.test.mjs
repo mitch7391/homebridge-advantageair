@@ -27,7 +27,7 @@ test('omitted or empty overrides retain discovery and automatic candidates witho
   assert.equal(omitted.things[0].operational, false);
 });
 
-test('DIP categories enable only garage/gate endpoints, without requiring a type override', () => {
+test('type overrides remain exclusive to garage/gate capabilities', () => {
   for (const dip of [1, 2, 3, 4, 5, 8, 10]) {
     const data = snapshot({ t1: record('t1', dip) });
     const decision = dip === 3 || dip === 10;
@@ -38,7 +38,7 @@ test('DIP categories enable only garage/gate endpoints, without requiring a type
       const configured = read(data, [config({ type })]).things[0];
       assert.equal(configured.status, decision ? 'confirmed-candidate' : 'invalid-override');
       assert.equal(configured.value.status, decision ? 'valid' : 'unavailable');
-      assert.equal(configured.qualification, [3, 4, 5, 10].includes(dip) ? 'supported' : 'unqualified');
+      assert.equal(configured.qualification, [1, 2, 3, 4, 5, 10].includes(dip) ? 'supported' : 'unqualified');
       assert.equal(configured.operational, decision);
     }
   }
@@ -86,7 +86,7 @@ test('blind, light and relay capability never grants position, speed, electrical
     const t = read(snapshot({ t1: raw })).things[0];
     assert.deepEqual(t.value, { status: 'valid', reportedValue: 100, logicalValue: 100, physicalState: 'unknown' });
     assert.equal(t.observation.reported.dimPercent, 50);
-    assert.equal(t.operational, dip === 4 || dip === 5);
+    assert.equal(t.operational, [1, 2, 4, 5].includes(dip));
     raw.value = 50;
     assert.equal(read(snapshot({ t1: raw })).things[0].value.status, dip === 5 ? 'valid' : 'invalid');
   }
@@ -294,3 +294,53 @@ test('missing lighting follows reported system capability without penalising kno
   configureThings({ data, lastAttemptFailed: true }, [config()]);
   assert.deepEqual(data, before);
 });
+
+
+for (const dip of [1, 2]) {
+  test('native blind projection DIP ' + dip + ' preserves endpoints, purity and sparse configuration', () => {
+    for (const value of [0, 100]) {
+      for (const invert of [false, true]) {
+        const data = snapshot({ t1: record('t1', dip, value), t2: record('t2', dip, value) });
+        const before = globalThis.structuredClone(data), overrides = [config({ invert })];
+        const t = read(data, overrides).things[0];
+        assert.equal(t.qualification, 'supported'); assert.equal(t.operational, true);
+        assert.equal(t.value.reportedValue, value); assert.equal(t.value.logicalValue, invert ? 100 - value : value);
+        assert.equal(t.value.physicalState, 'unknown'); assert.deepEqual(data, before);
+        assert.deepEqual(overrides, [config({ invert })]);
+      }
+    }
+  });
+  test('native blind projection DIP ' + dip + ' rejects invalid values and preserves unavailable exceptions', () => {
+    for (const value of [1, 50, 0.5, -1, 101, '100', true, NaN, Infinity, undefined]) {
+      assert.equal(read(snapshot({ t1: { ...record('t1', dip), value } })).things[0].operational, false);
+    }
+    const data = snapshot({ t1: record('t1', dip) });
+    for (const overrides of [[config({ disabled: true })], [config({ type: 'gate' })], [config({ invert: 'true' })], [config(), config()]]) {
+      assert.equal(byId(read(data, overrides)).operational, false);
+    }
+    for (const mutate of [d => {
+      delete d.myThings;
+    }, d => {
+      d.myThings = [];
+    },
+    d => {
+      d.myThings.things.bad = {};
+    }, d => {
+      d.myThings.things.copy = { ...d.myThings.things.t1 };
+    },
+    d => {
+      d.system.mid = 'replacement';
+    }, d => {
+      d.myLights = { lights: { t1: { id: 't1', relay: true, state: 'off' } } };
+    }]) {
+      const d = globalThis.structuredClone(data); mutate(d);
+      assert.equal(byId(read(d, [config()])).operational, false);
+    }
+    assert.equal(byId(configureThings({ data, lastAttemptFailed: true }, [config()])).operational, false);
+    const other = read(snapshot({ t1: record('t1', dip) }, 'other'));
+    assert.notEqual(other.things[0].identity, read(data).things[0].identity);
+    for (const unknown of ['1', '2', 8, 99]) {
+      assert.equal(read(snapshot({ t1: record('t1', unknown) })).things[0].qualification, 'unqualified');
+    }
+  });
+}
