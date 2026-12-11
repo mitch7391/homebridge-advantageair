@@ -1,3 +1,4 @@
+import { BlindManager } from './accessories/blindManager.js';
 import { claimController } from './discovery/controllerOwnership.js';
 import { lightId } from './api/lightCommand.js';
 import { GarageDoorManager } from './accessories/garageDoorManager.js';
@@ -39,6 +40,7 @@ interface ConfiguredController {
   timerManager: TimerValveManager;
   lightManager: LightManager;
   garageDoorManager: GarageDoorManager;
+  blindManager: BlindManager;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -87,6 +89,7 @@ export class AdvantageAirPlatform implements DynamicPlatformPlugin {
         controller.timerManager.stop();
         controller.lightManager.stop();
         controller.garageDoorManager.stop();
+        controller.blindManager.stop();
       }
     });
   }
@@ -103,6 +106,7 @@ export class AdvantageAirPlatform implements DynamicPlatformPlugin {
     TimerValveManager.prepareCachedAccessory(this.api, accessory);
     LightManager.prepareCachedAccessory(this.api, accessory);
     GarageDoorManager.prepareCachedAccessory(this.api, accessory);
+    BlindManager.prepareCachedAccessory(this.api, accessory);
   }
 
   private configureControllers(devices: unknown): void {
@@ -316,7 +320,10 @@ export class AdvantageAirPlatform implements DynamicPlatformPlugin {
             diagnostic(name, event.name, 'MyZone', event.zoneName,
               event.step + ' step:', event.outcome, event.reason ?? '');
           }
-        }, { ...garageDoorPolicy(() => device.things), lighting: true });
+        }, { ...garageDoorPolicy(() => device.things), lighting: true, blinds: true });
+
+        const blindManager = new BlindManager(this.api, this.accessories, poller, () => device.things);
+        updateManagers.push(state => blindManager.update(state));
 
         const garageDoorManager = new GarageDoorManager(this.api, this.accessories, poller, () => device.things);
         updateManagers.push(state => garageDoorManager.update(state));
@@ -368,7 +375,7 @@ export class AdvantageAirPlatform implements DynamicPlatformPlugin {
 
         this.controllers.push({
           refreshAccessories: () => refreshAccessories(poller), name, debug, poller,
-          switchManager, thermostatManager, modeFanManager, percentageManager, myZoneManager, timerManager, lightManager, garageDoorManager,
+          switchManager, thermostatManager, modeFanManager, percentageManager, myZoneManager, timerManager, lightManager, garageDoorManager, blindManager,
         });
       } catch (error) {
         const reason = error instanceof Error

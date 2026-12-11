@@ -38,6 +38,8 @@ test('Extras simulator independently controls garage, gate and lights, including
   const client = new AdvantageAirClient({ ipAddress: '127.0.0.1', port: address.port, onDiagnostic: e => endpoints.push(e.endpoint) });
   const before = await client.getFreshSystemData();
   assert.deepEqual(before.aircons, {});
+  assert.deepEqual([before.myThings.things.blind1.channelDipState, before.myThings.things.blind1.value], [1, 0]);
+  assert.deepEqual([before.myThings.things.blind2.channelDipState, before.myThings.things.blind2.value], [2, 100]);
   assert.equal(before.myThings.things.garage1.value, 0); assert.equal(before.myThings.things.gate1.value, 100);
   await client.requestThing('garage1', 100);
   const opened = await client.getFreshSystemData();
@@ -80,4 +82,37 @@ test('Extras simulator independently controls garage, gate and lights, including
     assert(endpoints.includes(endpoint));
   }
 
+  const preserved = await client.getFreshSystemData();
+  for (const id of ['blind1', 'blind2']) {
+    for (const value of [0, 100]) {
+      await client.requestThingBlind(id, value);
+      assert.equal((await client.getFreshSystemData()).myThings.things[id].value, value);
+    }
+  }
+  await client.requestThingBlind('blind2', 100);
+  assert.equal(traces.filter(line => line === '/setThings blind2 endpoint 100').length, 2);
+  const externalBlind = new URL(base + '/setThings');
+  externalBlind.searchParams.set('json', JSON.stringify({ blind1: { id: 'blind1', value: 0 } }));
+  assert.equal((await globalThis.fetch(externalBlind)).status, 200);
+  const stable = await client.getFreshSystemData(); assert.equal(stable.myThings.things.blind1.value, 0);
+  assert.equal(stable.myThings.things.blind2.value, 100); assert.deepEqual(stable.myLights, preserved.myLights);
+  for (const id of ['garage1', 'gate1', 'thingLight', 'thingDimmer']) {
+    assert.deepEqual(stable.myThings.things[id], preserved.myThings.things[id]);
+  }
+  const invalidBlinds = [
+    ...[1, 50, 0.5, -1, 101, '100', true, null].map(value => ({ blind1: { id: 'blind1', value } })),
+    { blind1: { id: 'blind2', value: 100 } }, { blind1: { id: 'blind1' } },
+    { blind1: { id: 'blind1', value: 100, extra: true } }, { absent: { id: 'absent', value: 100 } },
+    { blind1: { id: 'blind1', value: 100 }, blind2: { id: 'blind2', value: 0 } },
+  ];
+  for (const payload of invalidBlinds) {
+    const u = new URL(base + '/setThings'); u.searchParams.set('json', JSON.stringify(payload));
+    const r = await globalThis.fetch(u); assert.equal(r.status, 400); await r.text();
+    assert.deepEqual(await client.getFreshSystemData(), stable);
+  }
+  for (const [json, method] of [['{', 'GET'], [JSON.stringify({ blind1: { id: 'blind1', value: 100 } }), 'POST']]) {
+    const u = new URL(base + '/setThings'); u.searchParams.set('json', json);
+    const r = await globalThis.fetch(u, { method }); assert.equal(r.status, 400); await r.text();
+    assert.deepEqual(await client.getFreshSystemData(), stable);
+  }
 });

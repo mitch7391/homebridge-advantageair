@@ -22,7 +22,7 @@ export class LightManager {
 
   static prepareCachedAccessory(api: API, accessory: PlatformAccessory): void {
     if ((accessory.context.advantageAirLight !== true && accessory.context.advantageAirThingLight !== true)
-      || accessory.context.advantageAirGarage === true) {
+      || accessory.context.advantageAirGarage === true || accessory.context.advantageAirBlind === true) {
       return;
     }
     const unavailable = () => {
@@ -57,7 +57,7 @@ export class LightManager {
           const identity = JSON.stringify(['AdvantageAir', mid.trim(), 'light', id]);
           const uuid = this.api.hap.uuid.generate(identity);
           const cached = this.accessories.get(uuid);
-          if (cached?.context.advantageAirLight === true) {
+          if (cached?.context.advantageAirLight === true && cached.context.advantageAirBlind !== true) {
             this.api.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [cached]);
             this.accessories.delete(uuid);
             this.handlers.delete(identity);
@@ -72,7 +72,8 @@ export class LightManager {
         }
         const uuid = this.api.hap.uuid.generate(thing.identity);
         const cached = this.accessories.get(uuid);
-        if (cached?.context.advantageAirThingLight === true && cached.context.advantageAirGarage !== true) {
+        if (cached?.context.advantageAirThingLight === true && cached.context.advantageAirGarage !== true
+          && cached.context.advantageAirBlind !== true) {
           this.api.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [cached]);
           this.accessories.delete(uuid);
           this.handlers.delete(thing.identity);
@@ -90,14 +91,14 @@ export class LightManager {
         const uuid = this.api.hap.uuid.generate(light.identity);
         const cached = this.accessories.get(uuid);
         if (!light.thing && this.exclusions.has(light.id)) {
-          if (cached?.context.advantageAirLight === true) {
+          if (cached?.context.advantageAirLight === true && cached.context.advantageAirBlind !== true) {
             this.api.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [cached]);
             this.accessories.delete(uuid);
             this.handlers.delete(light.identity);
           }
           continue;
         }
-        if (cached && (cached.context.advantageAirGarage === true
+        if (cached && (cached.context.advantageAirGarage === true || cached.context.advantageAirBlind === true
           || (light.thing ? cached.context.advantageAirThingLight !== true : cached.context.advantageAirLight !== true))) {
           warning('Incompatible cached accessory retained unavailable.');
           continue;

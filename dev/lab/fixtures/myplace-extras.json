@@ -61,6 +61,18 @@
         "name": "Patio Dimmer",
         "channelDipState": 5,
         "value": 40
+      },
+      "blind1": {
+        "id": "blind1",
+        "name": "Bedroom Blind",
+        "channelDipState": 1,
+        "value": 0
+      },
+      "blind2": {
+        "id": "blind2",
+        "name": "Living Room Blind",
+        "channelDipState": 2,
+        "value": 100
       }
     }
   }

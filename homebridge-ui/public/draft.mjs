@@ -130,8 +130,12 @@ export class Draft {
     return this.changed();
   }
 
-  editThing(controllerKey, controllerId, id, field, value) {
-    return this.#editThingFields(controllerKey, controllerId, id, [field], value);
+  editThing(controllerKey, controllerId, id, field, value, clearBlindDefaults = false) {
+    if (typeof clearBlindDefaults !== 'boolean'
+      || (clearBlindDefaults && (value !== undefined || !['disabled', 'invert'].includes(field)))) {
+      throw new Error('Invalid blind default cleanup.');
+    }
+    return this.#editThingFields(controllerKey, controllerId, id, [field], value, clearBlindDefaults);
   }
 
   removeThingSettings(controllerKey, controllerId, id, editFields) {
@@ -143,7 +147,7 @@ export class Draft {
     return this.#editThingFields(controllerKey, controllerId, id, editFields, undefined);
   }
 
-  #editThingFields(controllerKey, controllerId, id, editFields, value) {
+  #editThingFields(controllerKey, controllerId, id, editFields, value, clearBlindDefaults = false) {
     const field = editFields[0];
     const index = this.keys.indexOf(controllerKey);
     if (index < 0 || typeof controllerId !== 'string' || !/^\S(?:.*\S)?$/.test(controllerId)
@@ -161,6 +165,24 @@ export class Draft {
       throw new Error('Ambiguous Thing override.');
     }
     const existing = matches[0];
+    if (clearBlindDefaults && existing) {
+      // Only explicit edits of positively identified blinds opt into this
+      // cleanup. Generic and unavailable Thing overrides remain conservative.
+      const removable = Object.keys(existing).filter(key => key === field
+        || (['disabled', 'invert'].includes(key) && existing[key] === false));
+      for (const key of removable) {
+        delete existing[key];
+      }
+      if (Object.keys(existing).every(key => ['controllerId', 'id'].includes(key))) {
+        device.things.splice(device.things.indexOf(existing), 1);
+        if (!device.things.length && this.createdThingsArrays.has(device)) {
+          delete device.things;
+        }
+      } else if (!removable.length) {
+        return this.pending || Promise.resolve();
+      }
+      return this.changed();
+    }
     if ((!existing && (value === false || value === undefined)) || (existing && editFields.every(key => existing[key] === value))) {
       return this.pending || Promise.resolve();
     }

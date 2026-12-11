@@ -275,11 +275,13 @@ export function thingCards(result, overrides) {
               : override ? 'draft overrides retained' : 'default — no override',
       // Saved backend safety verdict remains explicit; draft edits cannot qualify hardware.
       safetyStatus: observation?.status || 'unavailable',
-      qualification: ['garage-gate-capable', 'on-off-light-capable', 'dimmable-light-capable'].includes(capability) ? 'supported' : 'unqualified',
+      qualification: ['blind-capable', 'garage-gate-capable', 'on-off-light-capable', 'dimmable-light-capable'].includes(capability)
+        ? 'supported' : 'unqualified',
       // This read-only view is not authority to issue commands; runtime uses saved settings.
       operational: observation?.operational === true && result.status === 'present'
         && !blocked && override?.disabled !== true
-        && ['garage-gate-capable', 'on-off-light-capable', 'dimmable-light-capable'].includes(capability)
+        && !(capability === 'blind-capable' && override?.type !== undefined)
+        && ['blind-capable', 'garage-gate-capable', 'on-off-light-capable', 'dimmable-light-capable'].includes(capability)
         && !(['on-off-light-capable', 'dimmable-light-capable'].includes(capability) && (override?.invert === true || override?.type !== undefined)),
     };
   }).filter(Boolean).sort((a, b) => {

@@ -11,6 +11,8 @@ export interface ThingCommandPolicy {
   overrides: () => unknown;
   garageDoors?: boolean;
   lighting?: boolean;
+  blinds?: boolean;
+  onBlindConfirmation?: (event: { identity: string; endpoint: ThingEndpoint; outcome: 'confirmed' | 'unchanged'; superseded: boolean }) => void;
   qualifies: (identity: string) => boolean;
   onConfirmation?: (event: { identity: string; on: boolean; outcome: 'confirmed' | 'unchanged'; superseded: boolean }) => void;
 }

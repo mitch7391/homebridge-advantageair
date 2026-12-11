@@ -45,7 +45,7 @@ legacy setup.
   Node 26 remains outside the current engine range.
 - Know how to stop/disable the Advantage Air entries or their dedicated Cmd4
   bridge. Do not disable unrelated Cmd4 accessories unnecessarily.
-- Check whether you use v3 features absent from native v4, such as blinds, relay Things, light groups/scenes or mode-specific legacy timers.
+- Check whether you use v3 features absent from native v4, such as relay Things, light groups/scenes or mode-specific legacy timers.
   Native garage/gate and Things lighting use composite MID/Thing identities; Cmd4 cache records are not migrated.
   Ordinary native light UUIDs remain unchanged. A change between ordinary and Things representation
   does not automatically transfer identity or Apple Home assignments. Things dimmers couple brightness
@@ -174,3 +174,9 @@ The independently retained v3 backend lets you return to the configured legacy
 integration without replacing native v4 with v3. If v3 itself was changed, restore
 its recorded exact version/configuration backup. Keep native storage if planning
 to resume v4 later. Neither npm package owns or removes the other package.
+
+
+Native blinds now support numeric DIP 1/2 as endpoint-only WindowCovering accessories
+with exclusion and inversion. Controller-reported endpoints are not physical position;
+Stop and intermediate percentage control are unsupported. Cmd4 accessory identities
+are not migrated. This does not establish full v3 parity or physical beta qualification.

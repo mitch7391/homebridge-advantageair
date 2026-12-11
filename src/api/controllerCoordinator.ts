@@ -1,3 +1,5 @@
+import { acceptBlindTarget, eligibleThingBlind, planThingBlind } from './thingBlindCommand.js';
+import type { BlindTarget } from './thingBlindCommand.js';
 import { eligibleThingLight, planThingLight } from './thingLightCommand.js';
 import { eligibleThing, planThing, denyThingCommands, ThingCommandError } from './thingCommand.js';
 import type { ThingCommandPolicy, ThingEndpoint } from './thingCommand.js';
@@ -24,6 +26,7 @@ import { ControllerBusyError, validateSystemData } from './systemData.js';
 import { AirconCommandRejectedError, TransientControllerReadError } from './advantageAirClient.js';
 
 export interface ControllerClient {
+  requestThingBlind?(id: string, value: ThingEndpoint, signal?: AbortSignal): Promise<unknown>;
   requestThingLight?(id: string, value: number, signal?: AbortSignal): Promise<unknown>;
   requestThing?(id: string, value: ThingEndpoint, signal?: AbortSignal): Promise<unknown>;
   requestLight?(id: string, field: 'state' | 'value', value: boolean | number, signal?: AbortSignal): Promise<unknown>;
@@ -45,9 +48,9 @@ export type ControllerCommandConfirmation = {
   name: string;
   outcome: 'confirmed' | 'unchanged';
   superseded: boolean;
-} & Exclude<Request, { kind: 'thing' }>;
+} & Exclude<Request, { kind: 'thing' | 'thingBlind' }>;
 
-type Request = { kind: 'thingLight'; value: number; capability: 'relay' | 'dimmer' }
+type Request = { kind: 'thingBlind'; accepted: BlindTarget } | { kind: 'thingLight'; value: number; capability: 'relay' | 'dimmer' }
   | { kind: 'thing'; on: boolean; raw: ThingEndpoint } | { kind: 'lightOn'; on: boolean }
   | { kind: 'lightBrightness'; brightness: number }
   | { kind: 'timer'; active: boolean; seconds: number; replace: boolean }
@@ -61,6 +64,7 @@ type Request = { kind: 'thingLight'; value: number; capability: 'relay' | 'dimme
 
 type ExecutionPlan = { validate?: () => void } & ({ kind: 'unchanged' } | {
   kind: 'command';
+  ambiguousMatchInsufficient?: boolean;
   send: (signal: AbortSignal) => Promise<unknown>;
   matches: (data: SystemData) => boolean;
 });
@@ -123,6 +127,29 @@ export class ControllerCoordinator {
     }
     this.desired.clear();
     this.queued.clear();
+  }
+
+  readThingBlind(identity: string, target = false): ThingEndpoint {
+    this.available();
+    const key = this.key(identity, 'thingBlind');
+    if (this.faults.has(key)) {
+      throw new ThingCommandError('Blind command could not be confirmed.');
+    }
+    const pending = this.desired.get(key);
+    if (target && pending?.kind === 'thingBlind') {
+      planThingBlind(this.state, pending.accepted, this.thingPolicy);
+      return pending.accepted.logical;
+    }
+    return eligibleThingBlind(this.state, identity, this.thingPolicy).logical;
+  }
+
+  requestThingBlind(identity: string, endpoint: ThingEndpoint): void {
+    this.available();
+    if (!this.client.requestThingBlind) {
+      throw new ThingCommandError('Blind transport unavailable.');
+    }
+    const accepted = acceptBlindTarget(this.state, identity, endpoint, this.thingPolicy);
+    this.admit(identity, accepted.name, { kind: 'thingBlind', accepted });
   }
 
   readThing(identity: string, target = false): boolean {
@@ -503,7 +530,10 @@ export class ControllerCoordinator {
   private admit(identity: string, name: string, request: Request): void {
     const key = this.key(identity, request.kind);
     const previous = this.desired.get(key);
-    if (previous && ((request.kind === 'thingLight' && previous.kind === 'thingLight'
+    if (previous && ((request.kind === 'thingBlind' && previous.kind === 'thingBlind'
+      && request.accepted.dip === previous.accepted.dip && request.accepted.inverted === previous.accepted.inverted
+      && request.accepted.logical === previous.accepted.logical && request.accepted.raw === previous.accepted.raw)
+      || (request.kind === 'thingLight' && previous.kind === 'thingLight'
       && request.value === previous.value && request.capability === previous.capability)
       || (request.kind === 'thing' && previous.kind === 'thing' && request.on === previous.on && request.raw === previous.raw)
       || (request.kind === 'lightOn' && previous.kind === 'lightOn' && request.on === previous.on)
@@ -569,6 +599,18 @@ export class ControllerCoordinator {
   }
 
   private plan(data: SystemData, intent: Intent): ExecutionPlan {
+    if (intent.kind === 'thingBlind') {
+      const fresh = (snapshot: SystemData) => ({ data: snapshot, lastAttemptFailed: false, lastSuccessAt: Date.now() });
+      const plan = planThingBlind(fresh(data), intent.accepted, this.thingPolicy);
+      const validate = () => {
+        planThingBlind(fresh(data), intent.accepted, this.thingPolicy);
+      };
+      return plan.unchanged ? { kind: 'unchanged', validate } : {
+        kind: 'command', validate, ambiguousMatchInsufficient: plan.ambiguousMatchInsufficient,
+        send: signal => this.client.requestThingBlind!(plan.id, intent.accepted.raw, signal),
+        matches: current => plan.matches(fresh(current)),
+      };
+    }
     if (intent.kind === 'thing') {
       const fresh = (snapshot: SystemData): ControllerPollState => ({ data: snapshot, lastAttemptFailed: false, lastSuccessAt: Date.now() });
       const plan = planThing(fresh(data), intent.identity, intent.on, this.thingPolicy);
@@ -776,11 +818,15 @@ export class ControllerCoordinator {
     const superseded = this.desired.get(intent.key) !== intent;
     this.finish(intent);
     try {
+      if (intent.kind === 'thingBlind') {
+        this.thingPolicy.onBlindConfirmation?.({ identity: intent.identity, endpoint: intent.accepted.logical, outcome, superseded });
+        return;
+      }
       if (intent.kind === 'thing') {
         this.thingPolicy.onConfirmation?.({ identity: intent.identity, on: intent.on, outcome, superseded });
         return;
       }
-      const request: Exclude<Request, { kind: 'thing' }> = intent.kind === 'thingLight'
+      const request: Exclude<Request, { kind: 'thing' | 'thingBlind' }> = intent.kind === 'thingLight'
         ? { kind: 'thingLight', value: intent.value, capability: intent.capability }
         : intent.kind === 'lightOn' ? { kind: 'lightOn', on: intent.on }
           : intent.kind === 'lightBrightness' ? { kind: 'lightBrightness', brightness: intent.brightness }
@@ -801,17 +847,18 @@ export class ControllerCoordinator {
   }
 
   private describe(intent: Intent): string {
-    return intent.kind === 'thingLight' ? 'light level ' + intent.value + '%'
-      : intent.kind === 'thing' ? 'controller-reported endpoint ' + (intent.on ? 'On' : 'Off')
-        : intent.kind === 'lightOn' ? (intent.on ? 'On' : 'Off')
-          : intent.kind === 'lightBrightness' ? 'brightness ' + intent.brightness + '%'
-            : intent.kind === 'timer' ? (intent.active ? 'timer ' + intent.seconds / 60 + ' minutes' : 'timer cancelled')
-              : intent.kind === 'zone' ? (intent.on ? 'Open' : 'Closed')
-                : intent.kind === 'percentage' ? 'zone percentage ' + intent.percentage + '%'
-                  : intent.kind === 'modeFan' ? (intent.mode === 'vent' ? 'Ventilation' : 'Dry Mode') + (intent.on ? ' On' : ' Off')
-                    : intent.kind === 'fan' ? 'fan speed ' + (intent.percentage === 100 ? 'Auto Mode' : fanSetting(intent.percentage).fan)
-                      : intent.kind === 'myZone' ? 'MyZone ' + intent.zoneName
-                        : intent.kind === 'mode' ? 'mode ' + intent.mode : 'target temperature ' + intent.temperature + ' °C';
+    return intent.kind === 'thingBlind' ? 'controller endpoint ' + intent.accepted.logical
+      : intent.kind === 'thingLight' ? 'light level ' + intent.value + '%'
+        : intent.kind === 'thing' ? 'controller-reported endpoint ' + (intent.on ? 'On' : 'Off')
+          : intent.kind === 'lightOn' ? (intent.on ? 'On' : 'Off')
+            : intent.kind === 'lightBrightness' ? 'brightness ' + intent.brightness + '%'
+              : intent.kind === 'timer' ? (intent.active ? 'timer ' + intent.seconds / 60 + ' minutes' : 'timer cancelled')
+                : intent.kind === 'zone' ? (intent.on ? 'Open' : 'Closed')
+                  : intent.kind === 'percentage' ? 'zone percentage ' + intent.percentage + '%'
+                    : intent.kind === 'modeFan' ? (intent.mode === 'vent' ? 'Ventilation' : 'Dry Mode') + (intent.on ? ' On' : ' Off')
+                      : intent.kind === 'fan' ? 'fan speed ' + (intent.percentage === 100 ? 'Auto Mode' : fanSetting(intent.percentage).fan)
+                        : intent.kind === 'myZone' ? 'MyZone ' + intent.zoneName
+                          : intent.kind === 'mode' ? 'mode ' + intent.mode : 'target temperature ' + intent.temperature + ' °C';
   }
 
   private fail(intent: Intent, reason: string): void {
@@ -823,7 +870,7 @@ export class ControllerCoordinator {
     }
     this.finish(intent);
     try {
-      const control = intent.kind === 'thing' ? 'Thing'
+      const control = intent.kind === 'thingBlind' ? 'Blind' : intent.kind === 'thing' ? 'Thing'
         : intent.kind === 'thingLight' || intent.kind === 'lightOn' || intent.kind === 'lightBrightness' ? 'Light'
           : intent.kind === 'timer' ? 'Timer' : intent.kind === 'zone' || intent.kind === 'percentage' ? 'Zone'
             : intent.kind === 'myZone' ? 'MyZone'
@@ -1102,6 +1149,7 @@ export class ControllerCoordinator {
           sent = true;
           intent.dispatched = true;
           unresolved = true;
+          let deliveryAmbiguous = false;
           try {
             await plan.send(signal);
           } catch (error) {
@@ -1110,23 +1158,24 @@ export class ControllerCoordinator {
               throw new ZoneCommandError('Controller rejected the command.');
             }
             // Delivery is ambiguous. Reconcile by reading; never resend.
+            deliveryAmbiguous = true;
           }
           check();
           while (true) {
             await this.wait(signal);
             const current = await this.readConfirmation(signal);
             check();
-            if (intent.kind === 'thing' || intent.kind === 'thingLight') {
+            if (intent.kind === 'thing' || intent.kind === 'thingLight' || intent.kind === 'thingBlind') {
               validateSystemData(current);
               this.observe(current);
               check();
             }
             const matches = plan.matches(current);
-            if (intent.kind !== 'thing' && intent.kind !== 'thingLight') {
+            if (intent.kind !== 'thing' && intent.kind !== 'thingLight' && intent.kind !== 'thingBlind') {
               this.observe(current);
             }
             check();
-            if (matches) {
+            if (matches && !(deliveryAmbiguous && plan.ambiguousMatchInsufficient)) {
               unresolved = false;
               this.confirm(intent, 'confirmed');
               return;

@@ -79,7 +79,7 @@ is available. ObstructionDetected=false is the legacy compatibility convention,
 not proof of an unobstructed doorway. Failed communication is a HomeKit error.
 
 Invalid, partial, missing or stale observations retain existing accessories unavailable.
-Only explicit valid exclusions remove them. Blinds and generic relay Things are not
+Only explicit valid exclusions remove them. Generic relay Things are not
 operational through this integration. Existing myLights behaviour is unchanged.
 Production command admission uses saved settings, never the custom UI draft.
 DIP 10 firmware behaviour and physical readback timing remain beta validation topics.
@@ -160,14 +160,14 @@ synthetic 5,000-record collection.
 ## Increment 2A revision: discovery with sparse exceptions
 
 Automatic discovery and sparse exceptions are shared by runtime and configuration UI.
-The pure configureThings helper reports supported garage/gate and DIP 4/5 lighting capabilities with operational
+The pure configureThings helper reports supported DIP 1/2 blinds, garage/gate and DIP 4/5 lighting capabilities with operational
 eligibility for complete valid capability-specific observations. Runtime additionally validates
 freshness, command faults and saved configuration. Other unsupported capabilities remain unqualified
 and non-operational. UI discovery never sends commands or saves configuration.
 
 | Numeric DIP | Capability | Policy |
 | --- | --- | --- |
-| 1, 2 | Blind-capable | Configuration tabs only; operation deferred |
+| 1, 2 | Blind-capable | Native endpoint-only WindowCovering |
 | 3, 10 | Garage/gate-capable | Automatic GarageDoorOpener; optional garage/gate presentation |
 | 4 | On/Off light-capable | Automatic, subject to lighting identity resolution |
 | 5 | Dimmable light-capable | Automatic, subject to dimming and lighting identity qualification |
@@ -302,7 +302,7 @@ duplicated into the Things UI. Unknown or unsupported discoveries remain diagnos
 Existing identifiable saved overrides remain accessible, including lights and
 unavailable identities, and are preserved even when editing is unsafe.
 
-Automatic UI presentation does not authorise commands. Only valid garage/gate and lighting Things
+Automatic UI presentation does not authorise commands. Only valid garage/gate, blind and lighting Things
 are operational through the saved runtime configuration. No new capabilities or override fields
 are introduced. Discovery, rendering and selection never create saved entries;
 only explicit user edits create or change sparse overrides.
@@ -312,7 +312,7 @@ only the disabled flag and preserve other overrides. Do not silently save every
 discovered device or remove entries on failed/partial reads.
 
 The custom UI uses bounded read-only discovery with saved/draft separation.
-Relay and blind controls remain deferred. No hardware qualification settings are introduced.
+General relay operation remains deferred. No hardware qualification settings are introduced.
 
 ## Inventory completeness contract
 
@@ -347,7 +347,7 @@ Ambiguous delivery is read back and never automatically resent.
 A bare coordinator denies Thing commands. The production platform explicitly supplies
 saved sparse overrides, the garage/gate policy and explicit Things-lighting eligibility. The legacy internal qualifies callback
 remains available only for synthetic relay regression tests. It is not user configuration.
-Production does not enable relays or blinds.
+The feature runtime enables blinds through a separate endpoint-only planner; production relay operation remains disabled.
 
 The planner requires a non-failed snapshot younger than 90 seconds, consistent
 system data, a complete unambiguous Things inventory, the exact composite
@@ -357,7 +357,7 @@ eligibility at admission, preflight, dispatch and confirmation. Inversion maps
 the logical target once; readback compares the raw endpoint and rejects changes
 to inversion during execution. Last-good failed reads never authorize writes.
 
-DIP 8 production operation remains deferred. Blinds, pulses, movement estimation,
+DIP 8 production operation remains deferred. Pulses, movement estimation,
 obstruction sensing and physical position confirmation remain out of scope.
 
 
@@ -371,3 +371,27 @@ matcher then faults the command without discarding valid controller communicatio
 Non-Thing observation ordering remains unchanged. Queued intentions expire after
 60 seconds; selection instead starts the existing bounded preflight/execution
 phases, still subject to the existing admission-relative overall deadline.
+
+
+## Native blinds (Increment 3D)
+
+Numeric DIP 1 and DIP 2 automatically produce native WindowCovering accessories.
+Disable Thing and Invert are sparse saved exceptions. Only numeric raw endpoints
+0 (closed) and 100 (open) are supported. Invert reverses logical commands and
+feedback once; controller endpoint readback is not measured physical position.
+DIP 1 avoids unchanged-target writes. DIP 2 permits one explicit repeated endpoint
+request; ambiguous repeated delivery is not confirmed by unchanged readback alone.
+There is no Stop, percentage positioning, travel estimation or independent movement,
+obstruction or physical completion feedback. Physical hardware qualification remains outstanding.
+
+Shared qualification describes implemented protocol support. Runtime command policy,
+freshness, ownership and complete-inventory checks remain separate. Uncertain records
+retain cached blinds unavailable; explicit removal requires fresh, valid and complete
+controller evidence. Re-enable uses the same UUID, but removed Apple Home room,
+scene and automation associations are not guaranteed to return.
+
+Deferred final-integration review: reproduce cross-family Things exclusion consistency;
+consider continuous saved-exclusion recovery coverage; strengthen native rejection
+confirmation-event evidence; distinguish intermediate and final fingerprints.
+Node 26 qualification and the packaged-runtime filesystem-write audit remain later
+Homebridge Verified readiness work, not completed qualification.
