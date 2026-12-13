@@ -1,3 +1,4 @@
+import { registrations } from './registration.js';
 import { airconAccessoryName, updateAccessoryName } from './accessoryName.js';
 import type { HomeNameResolver } from '../discovery/homeNames.js';
 import { updateAccessoryInformation } from './accessoryInformation.js';
@@ -6,7 +7,6 @@ import type { ControllerPollState } from '../api/controllerPoller.js';
 import type { ControllerCoordinator } from '../api/controllerCoordinator.js';
 import { nativeTimer, TimerCommandError } from '../api/timerCommand.js';
 import { discoverDevices } from '../discovery/discoverDevices.js';
-import { PLATFORM_NAME, PLUGIN_NAME } from '../settings.js';
 import { TimerValveAccessory } from './timerValveAccessory.js';
 
 export class TimerValveManager {
@@ -94,34 +94,36 @@ export class TimerValveManager {
       }
       return;
     }
-    const accessory = cached ?? new this.api.platformAccessory(displayName, uuid);
-    const use = <T>(operation: () => T): T => {
-      if (this.stopped || !this.present.has(identity)) {
-        throw new TimerCommandError('The native timer is unavailable.');
+    const binding = registrations(this.accessories).bind(this.api, uuid, displayName, 'Timer', (accessory, current) => {
+      const use = <T>(operation: () => T): T => {
+        if (!current() || this.stopped || !this.present.has(identity)) {
+          throw new TimerCommandError('The native timer is unavailable.');
+        }
+        return operation();
+      };
+      const handler = new TimerValveAccessory(this.api, accessory, {
+        read: () => use(() => this.coordinator.readTimer(identity)),
+        request: (active, seconds, replace) => use(() => this.coordinator.requestTimer(identity, active, seconds, replace)),
+        current: () => current() && !this.stopped,
+        persist: () => this.api.updatePlatformAccessories([accessory]),
+        warn: this.warn,
+      });
+      const needsNames = rename(accessory);
+      const metadataChanged = updateAccessoryInformation(this.api, accessory, sysType);
+      const needsMarker = accessory.context.advantageAirTimer !== true;
+      accessory.context.advantageAirTimer = true;
+      if (cached && (needsMarker || needsNames || metadataChanged)) {
+        this.api.updatePlatformAccessories([accessory]);
       }
-      return operation();
-    };
-    const handler = new TimerValveAccessory(this.api, accessory, {
-      read: () => use(() => this.coordinator.readTimer(identity)),
-      request: (active, seconds, replace) => use(() => this.coordinator.requestTimer(identity, active, seconds, replace)),
-      persist: () => this.api.updatePlatformAccessories([accessory]),
-      warn: this.warn,
+      return handler;
     });
-    const needsNames = rename(accessory);
-    const metadataChanged = updateAccessoryInformation(this.api, accessory, sysType);
-    const needsMarker = accessory.context.advantageAirTimer !== true;
-    accessory.context.advantageAirTimer = true;
-    if (cached && (needsMarker || needsNames || metadataChanged)) {
-      this.api.updatePlatformAccessories([accessory]);
+    if (!binding) {
+      return;
     }
-    if (!cached) {
-      this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
-      this.accessories.set(uuid, accessory);
-    }
-    this.handlers.set(uuid, handler);
+    this.handlers.set(uuid, binding.handler);
     if (!cached) {
       try {
-        this.onCreated(accessory.displayName);
+        this.onCreated(binding.accessory.displayName);
       } catch {
         // A logging failure must not interrupt accessory discovery.
       }

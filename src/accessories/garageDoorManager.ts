@@ -1,3 +1,4 @@
+import { registrations } from './registration.js';
 import type { API, PlatformAccessory } from 'homebridge';
 import type { ControllerPollState } from '../api/controllerPoller.js';
 import type { ControllerCoordinator } from '../api/controllerCoordinator.js';
@@ -40,6 +41,9 @@ export class GarageDoorManager {
     const policy = garageDoorPolicy(this.overrides);
     for (const thing of projection.things) {
       const uuid = this.api.hap.uuid.generate(thing.identity);
+      if (registrations(this.accessories).unavailable(uuid)) {
+        continue;
+      }
       const cached = this.accessories.get(uuid);
       if (thing.status === 'excluded') {
         if (cached && canExcludeThing(this.api, state, projection, thing, cached, 'garage')) {
@@ -58,36 +62,39 @@ export class GarageDoorManager {
         continue;
       }
       const name = thing.observation?.name ?? 'Thing ' + thing.id;
-      const accessory = cached ?? new this.api.platformAccessory(name, uuid);
-      this.present.add(thing.identity);
-      let changed = updateAccessoryInformation(this.api, accessory, state.data!.system.sysType);
-      if (accessory.context.advantageAirGarage !== true) {
-        accessory.context.advantageAirGarage = true;
-        changed = true;
-      }
-      if (!this.handlers.has(thing.identity)) {
-        const use = () => {
-          if (this.stopped || !this.present.has(thing.identity) || this.accessories.get(uuid) !== accessory
-            || !ownsThingFamily(this.api, accessory, 'garage')) {
-            throw new ThingCommandError('Thing unavailable.');
-          }
-        };
-        this.handlers.set(thing.identity, new GarageDoorAccessory(this.api, accessory, {
-          read: target => {
-            use(); return this.coordinator.readThing(thing.identity, target);
-          },
-          write: open => {
-            use(); this.coordinator.requestThing(thing.identity, open);
-          },
-        }));
-      }
-      changed = updateAccessoryName(this.api, accessory, name,
-        [[accessory.getService(this.api.hap.Service.GarageDoorOpener), name]]) || changed;
-      if (!cached) {
-        this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
-        this.accessories.set(uuid, accessory);
-      } else if (changed) {
-        this.api.updatePlatformAccessories([accessory]);
+      const binding = registrations(this.accessories).bind(this.api, uuid, name, 'Garage', (accessory, current) => {
+        let changed = updateAccessoryInformation(this.api, accessory, state.data!.system.sysType);
+        if (accessory.context.advantageAirGarage !== true) {
+          accessory.context.advantageAirGarage = true;
+          changed = true;
+        }
+        let handler = this.handlers.get(thing.identity);
+        if (!handler) {
+          const use = () => {
+            if (this.stopped || !this.present.has(thing.identity) || !current()
+              || !ownsThingFamily(this.api, accessory, 'garage')) {
+              throw new ThingCommandError('Thing unavailable.');
+            }
+          };
+          handler = new GarageDoorAccessory(this.api, accessory, {
+            read: target => {
+              use(); return this.coordinator.readThing(thing.identity, target);
+            },
+            write: open => {
+              use(); this.coordinator.requestThing(thing.identity, open);
+            },
+          });
+        }
+        changed = updateAccessoryName(this.api, accessory, name,
+          [[accessory.getService(this.api.hap.Service.GarageDoorOpener), name]]) || changed;
+        if (cached && changed) {
+          this.api.updatePlatformAccessories([accessory]);
+        }
+        return handler;
+      });
+      if (binding) {
+        this.present.add(thing.identity);
+        this.handlers.set(thing.identity, binding.handler);
       }
     }
     for (const handler of this.handlers.values()) {

@@ -67,3 +67,23 @@ rapid and multiple zone requests. Completed live debug/UI acceptance is recorded
 in [package readiness](package-readiness.md#remaining-release-gates); it is no
 longer a pending pre-merge check. These observations do not establish compatibility
 with all Advantage Air controllers.
+
+## Accessory registration and restoration
+
+If Homebridge reports an accessory as unavailable during registration, look for
+its family, name and UUID in the log. A failure while preparing a new accessory
+locally allows one retry on a later eligible observation. If the registration
+call throws, Homebridge may already have kept the accessory. The plugin blocks
+that identity for the rest of the session and continues with its neighbours.
+It also blocks conflicting restored objects and incompatible cached services.
+
+Check the surrounding Homebridge errors, resolve the underlying problem and
+restart the affected child bridge (or Homebridge if it runs there). Check that
+the accessory appears once and responds. A successful controller poll alone
+cannot confirm registration. If the problem persists, retain the diagnostic
+and surrounding log lines for support. Leave the cache and pairing intact.
+
+Handlers can operate only for the current plugin-owned accessory and binding.
+Homebridge's public API supplies no confirmation of attachment to the intended
+bridge or durable cache storage. A normal return or a single restoration
+callback can therefore precede a host failure that the plugin cannot detect.
