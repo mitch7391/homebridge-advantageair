@@ -1,3 +1,4 @@
+import { canExcludeThing, ownsThingFamily, quarantineThing } from './thingExclusion.js';
 import { validateSystemData } from '../api/systemData.js';
 import type { API, PlatformAccessory } from 'homebridge';
 import type { ControllerPollState } from '../api/controllerPoller.js';
@@ -22,23 +23,8 @@ export class BlindManager {
     if (accessory.context.advantageAirBlind !== true) {
       return;
     }
-    if (accessory.context.advantageAirThingLight === true || accessory.context.advantageAirGarage === true
-      || accessory.context.advantageAirLight === true) {
-      // Quarantine contradictory Things cache ownership without adding/removing services or markers.
-      for (const type of [api.hap.Service.WindowCovering, api.hap.Service.Lightbulb, api.hap.Service.GarageDoorOpener]) {
-        const service = accessory.getService(type);
-        for (const characteristic of service?.characteristics ?? []) {
-          if (characteristic.UUID === api.hap.Characteristic.Name.UUID
-            || characteristic.UUID === api.hap.Characteristic.ConfiguredName.UUID) {
-            continue;
-          }
-          const unavailable = () => {
-            throw new api.hap.HapStatusError(api.hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE);
-          };
-          characteristic.onGet(unavailable).onSet(unavailable).updateValue(
-            new api.hap.HapStatusError(api.hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE));
-        }
-      }
+    if (!ownsThingFamily(api, accessory, 'blind', true)) {
+      quarantineThing(api, accessory);
       return;
     }
     const unavailable = () => {
@@ -60,27 +46,19 @@ export class BlindManager {
       return;
     }
     const projection = configureThings(state, this.overrides());
-    const now = Date.now();
-    const exclusionEvidence = !state.lastAttemptFailed && Number.isFinite(state.lastSuccessAt)
-      && state.lastSuccessAt! <= now && now - state.lastSuccessAt! < 90000
-      && projection.discovery.status === 'present';
-    // Runtime qualification is blind-specific; shared UI qualification is deferred to 3D.3.
     const policy = { blinds: true, overrides: this.overrides, qualifies: () => false };
     for (const thing of projection.things) {
       const uuid = this.api.hap.uuid.generate(thing.identity);
       const cached = this.accessories.get(uuid);
-      if (thing.status === 'excluded' && thing.override?.type === undefined && exclusionEvidence
-        && typeof state.data?.system.mid === 'string' && state.data.system.mid.trim() === thing.controllerId) {
-        if (cached?.context.advantageAirBlind === true && cached.context.advantageAirThingLight !== true
-          && cached.context.advantageAirGarage !== true && cached.context.advantageAirLight !== true) {
+      if (thing.status === 'excluded') {
+        if (cached && canExcludeThing(this.api, state, projection, thing, cached, 'blind')) {
           this.api.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [cached]);
           this.accessories.delete(uuid);
           this.handlers.delete(thing.identity);
         }
         continue;
       }
-      if (cached && (cached.context.advantageAirBlind !== true || cached.context.advantageAirThingLight === true
-        || cached.context.advantageAirGarage === true || cached.context.advantageAirLight === true)) {
+      if (cached && !ownsThingFamily(this.api, cached, 'blind')) {
         continue;
       }
       try {
@@ -98,9 +76,8 @@ export class BlindManager {
       }
       if (!this.handlers.has(thing.identity)) {
         const use = () => {
-          if (this.stopped || !this.present.has(thing.identity)
-            || accessory.context.advantageAirBlind !== true || accessory.context.advantageAirGarage === true
-            || accessory.context.advantageAirThingLight === true || accessory.context.advantageAirLight === true) {
+          if (this.stopped || !this.present.has(thing.identity) || this.accessories.get(uuid) !== accessory
+            || !ownsThingFamily(this.api, accessory, 'blind')) {
             throw new ThingCommandError('Thing unavailable.');
           }
         };

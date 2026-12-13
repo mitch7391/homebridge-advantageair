@@ -1,4 +1,5 @@
 import { thingBlindPayload } from './thingBlindCommand.js';
+import { thingRelayPayload } from './thingRelayCommand.js';
 import { thingLightPayload } from './thingLightCommand.js';
 import { thingPayload } from './thingCommand.js';
 import type { ThingEndpoint } from './thingCommand.js';
@@ -92,6 +93,17 @@ export class AdvantageAirClient {
     this.endpoint = new URL(`http://${host}:${port}/getSystemData`);
     this.timeoutMs = timeoutMs;
     this.onDiagnostic = options.onDiagnostic;
+  }
+
+  async requestThingRelay(id: string, value: ThingEndpoint, signal?: AbortSignal): Promise<unknown> {
+    const endpoint = new URL('/setThings', this.endpoint);
+    endpoint.searchParams.set('json', thingRelayPayload(id, value));
+    this.inFlight = undefined;
+    const response = await this.requestJson(endpoint, signal);
+    if (response === false || (typeof response === 'object' && response !== null && 'ack' in response && response.ack === false)) {
+      throw new AirconCommandRejectedError('Controller rejected the relay command.');
+    }
+    return response;
   }
 
   async requestThingBlind(id: string, value: ThingEndpoint, signal?: AbortSignal): Promise<unknown> {

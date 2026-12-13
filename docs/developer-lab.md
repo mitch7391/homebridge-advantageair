@@ -208,7 +208,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Stop failed; inspect the output.' }
 This uses the same simulator, historical `/setLight` endpoint, normal polling,
 and managed Homebridge workers. The fixture has `aircons: {}`, two relay lights
 (Porch Light, Utility Light), and two dimmers (Living Light, Bedroom Light).
-The ten-accessory inventory includes Garden Light (DIP 4) and Patio Dimmer (DIP 5).
+The twelve-accessory inventory includes Garden Light (DIP 4) and Patio Dimmer (DIP 5).
 It also contains Garage Door (DIP 3, initially Closed) and Driveway Gate (DIP 10, initially Open), with independent IDs garage1 and gate1. No type overrides are required. It is a synthetic standalone topology assembled
 from the existing sanitised light patterns, not a real standalone capture.
 
@@ -219,7 +219,7 @@ pairing data. Pair **MyPlace Extras Lab** once in Apple Home, using the PIN in
 `myplace-extras/storage/config.json` beneath the base runtime. Subsequent starts preserve that profile's identity.
 The original AC lab storage and any real Homebridge installation remain unchanged.
 Existing AC test accessories from the original bridge may still appear in Home
-as unavailable while that bridge is stopped; this profile exposes lights and garage/gate accessories.
+as unavailable while that bridge is stopped; this profile exposes lights, garage/gate accessories, blinds and generic switches.
 
 Use the same profile on management commands. Run in the **Windows terminal**:
 
@@ -277,8 +277,8 @@ lighting capability and integer range. DIP 4 accepts endpoints only; DIP 5 accep
 /setLight remain separate. This is an explicit synthetic contract, not hardware evidence.
 
 After separate functional-lab approval:
-1. Start the existing Extras profile with the reviewed candidate and verify ten
-   accessories: four ordinary lights, two Things lights, two garage/gate Things and two blinds.
+1. Start the existing Extras profile with the reviewed candidate and verify twelve
+   accessories including four ordinary lights, two Things lights, garage and gate, two blinds and two relays.
 2. In Apple Home, exercise On/Off and 1%, 65%, 100% and zero brightness. On from Off
    should request 100%; On while positive must not reset its level. Verify both
    On/Brightness callback orders and rapid Off/brightness changes against logs.
@@ -299,8 +299,8 @@ physical DIP 4/5 endpoint/readback verification remain later qualification gates
 
 ### Blind commissioning preparation (not yet commissioned)
 
-The current Extras fixture retains its controller MID and zero-aircon topology.
-It contains four ordinary lights, two Things lights, garage and gate, plus Bedroom
+The ten-accessory Blinds baseline retained its controller MID and zero-aircon topology.
+It contained four ordinary lights, two Things lights, garage and gate, plus Bedroom
 Blind (blind1, DIP 1, initially closed endpoint) and Living Room Blind (blind2,
 DIP 2, initially open endpoint): ten native accessories. Earlier eight-accessory
 commissioning records above describe the earlier fixture, not blind qualification.
@@ -319,3 +319,46 @@ readback; DIP 2 repeats; restart/cache identity; outage/recovery; mixed HVAC,
 ordinary lighting, Things lighting and garage/gate operation; and the configuration
 UI in light and dark themes. Current automated simulator checks are not interactive
 Apple Home commissioning or evidence of physical firmware behaviour.
+
+### General relay coverage (3E.3)
+
+The expanded Extras fixture retains those ten identities, MID `lab-myplace-extras`
+and zero aircons. General Relay 1 (`thingRelay1`, initially 0) and General Relay 2
+(`thingRelay2`, initially 100) add two DIP 8 Switch accessories. The ordinary
+light IDs `relay1` and `relay2` are separate. No saved exceptions are required.
+
+Use a single URL-encoded JSON record such as
+`{"thingRelay1":{"id":"thingRelay1","value":100}}` with GET `/setThings`.
+The simulator maintains each raw 0 or 100 until another valid write. The same
+route can supply a synthetic external change. Read back through `/getSystemData`.
+Multi-record requests fail without mutation. Singular `/setThing` is for garage
+and gate only. Inversion belongs to the plugin.
+
+Automated loopback tests exercise the native Switch path, serialized writes,
+readback, inversion, external updates and Disable/re-enable with the original UUID.
+The managed-worker check requires a built checkout and unused lab ports. These
+tests do not establish physical feedback, electrical behaviour or release readiness.
+
+### General relay commissioning
+
+In the paired Extras lab, Apple Home showed both relays as Switches. Normal and
+rapid commands passed after the pending-state correction. The owner saw no
+further reversals. Both switches followed independent external changes without
+redundant writes in the observed traces. Inverted readback and both inverted
+command directions worked. Exclusion and re-enablement preserved both UUIDs,
+though Apple Home reset Relay 2's room and display preferences.
+
+The disposable settings UI used a read-only discovery mapping confined to its
+plugin copy. Both relays appeared automatically. Disable and Invert persisted
+independently after Save and reopen. Deep Purple worked in light and dark modes.
+Cancel and detailed sparse cleanup have automated coverage only for this session.
+
+Homebridge stayed running through a simulator outage. Apple Home briefly showed
+stale state after recovery, then matched fresh observations without a restart
+or corrective command. Recovery latency was not measured and the owner did not
+observe No Response. Both relays subsequently accepted commands.
+
+The mixed-family check was exploratory. All six prescribed commands reached
+the simulator. Additional deliberate operations invalidated the final 10/12
+comparison. The 12 active accessories shared a cache with ten historical HVAC
+entries. Physical relay and blind behaviour remains unverified.

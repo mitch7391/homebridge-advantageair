@@ -130,12 +130,12 @@ export class Draft {
     return this.changed();
   }
 
-  editThing(controllerKey, controllerId, id, field, value, clearBlindDefaults = false) {
-    if (typeof clearBlindDefaults !== 'boolean'
-      || (clearBlindDefaults && (value !== undefined || !['disabled', 'invert'].includes(field)))) {
-      throw new Error('Invalid blind default cleanup.');
+  editThing(controllerKey, controllerId, id, field, value, clearDefaults = false) {
+    if (typeof clearDefaults !== 'boolean'
+      || (clearDefaults && (value !== undefined || !['disabled', 'invert'].includes(field)))) {
+      throw new Error('Invalid Thing default cleanup.');
     }
-    return this.#editThingFields(controllerKey, controllerId, id, [field], value, clearBlindDefaults);
+    return this.#editThingFields(controllerKey, controllerId, id, [field], value, clearDefaults);
   }
 
   removeThingSettings(controllerKey, controllerId, id, editFields) {
@@ -147,7 +147,7 @@ export class Draft {
     return this.#editThingFields(controllerKey, controllerId, id, editFields, undefined);
   }
 
-  #editThingFields(controllerKey, controllerId, id, editFields, value, clearBlindDefaults = false) {
+  #editThingFields(controllerKey, controllerId, id, editFields, value, clearDefaults = false) {
     const field = editFields[0];
     const index = this.keys.indexOf(controllerKey);
     if (index < 0 || typeof controllerId !== 'string' || !/^\S(?:.*\S)?$/.test(controllerId)
@@ -165,8 +165,8 @@ export class Draft {
       throw new Error('Ambiguous Thing override.');
     }
     const existing = matches[0];
-    if (clearBlindDefaults && existing) {
-      // Only explicit edits of positively identified blinds opt into this
+    if (clearDefaults && existing) {
+      // Only explicit edits of positively identified blinds and relays opt into this
       // cleanup. Generic and unavailable Thing overrides remain conservative.
       const removable = Object.keys(existing).filter(key => key === field
         || (['disabled', 'invert'].includes(key) && existing[key] === false));

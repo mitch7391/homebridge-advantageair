@@ -260,6 +260,19 @@ try {
         limitation.textContent = 'Open/closed controller endpoints only; physical position and movement feedback are unavailable.';
         panel.append(limitation);
       }
+      if (thing.capability === 'relay-capable') {
+        const limitation = document.createElement('p');
+        limitation.className = 'small text-muted';
+        limitation.textContent = 'Apple Home shows a generic Switch. On and Off reflect controller reports. '
+          + 'Actual operation depends on the connected equipment and has no independent physical feedback.';
+        panel.append(limitation);
+        if (!thing.operational && !thing.override?.disabled) {
+          const unavailable = document.createElement('p');
+          unavailable.className = 'small text-muted';
+          unavailable.textContent = 'Relay unavailable with the saved settings or current controller data.';
+          panel.append(unavailable);
+        }
+      }
       if (thing.capability === 'garage-gate-capable') {
         const limitation = document.createElement('p');
         limitation.className = 'small text-muted';
@@ -334,15 +347,18 @@ try {
         const hint = document.createElement('small');
         hint.className = 'form-text';
         hint.id = input.id + '-help';
-        hint.textContent = key === 'disabled' ? 'Exclude this Thing from Apple Home.'
-          : 'Reverse open/closed commands and feedback.';
+        const relay = thing.capability === 'relay-capable';
+        hint.textContent = key === 'disabled'
+          ? (relay ? 'Exclude this Thing from Apple Home and prevent operation through this plugin.' : 'Exclude this Thing from Apple Home.')
+          : (relay ? 'Reverse On/Off commands and controller feedback.' : 'Reverse open/closed commands and feedback.');
         input.setAttribute('aria-describedby', hint.id);
         wrapper.append(label, hint);
         input.addEventListener('change', () => {
-          const clearBlindDefaults = !input.checked && thing.editable && thing.capability === 'blind-capable'
+          const sparse = ['blind-capable', 'relay-capable'].includes(thing.capability);
+          const clearDefaults = !input.checked && thing.editable && sparse
             && ['present', 'partial'].includes(thing.discoveryStatus);
           void draft.editThing(controllerKey, thing.controllerId, thing.id, key,
-            !input.checked && thing.capability === 'blind-capable' ? undefined : input.checked, clearBlindDefaults);
+            !input.checked && sparse ? undefined : input.checked, clearDefaults);
           renderThings();
           document.getElementById(input.id)?.focus({ preventScroll: true });
         });

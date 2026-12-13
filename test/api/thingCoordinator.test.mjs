@@ -31,7 +31,7 @@ async function setup(t, mode = '', mid = 'mid', initializeClock = true) {
     requestFanSpeed: async (id, value) => {
       writes.push(['fan', id, value]); data.aircons[id].info.fan = value;
     },
-    requestThing: async (id, value) => {
+    requestThingRelay: async (id, value) => {
       writes.push([id, value]);
       if (model.mode === 'reject') {
         throw new AirconCommandRejectedError('rejected');
@@ -49,7 +49,8 @@ async function setup(t, mode = '', mid = 'mid', initializeClock = true) {
     model.updated?.(state);
   }, message => warnings.push(message), e => events.push(e),
   () => model.beforeSend?.(), undefined, mode === 'denied' ? undefined : {
-    overrides: () => model.overrides, qualifies: key => model.qualified !== false && key !== model.revoked, onConfirmation: e => events.push(e),
+    relays: true, overrides: () => model.overrides, qualifies: key => model.qualified !== false && key !== model.revoked,
+    onRelayConfirmation: e => events.push(e),
   });
   t.after(() => c.stop()); c.start(); await flush();
   const advance = async ms => {
@@ -62,18 +63,18 @@ async function setup(t, mode = '', mid = 'mid', initializeClock = true) {
 for (const mode of ['', 'ambiguous']) {
   test('endpoint confirmation and single dispatch ' + mode, async t => {
     const f = await setup(t, mode);
-    f.c.requestThing(identity('a'), true); await flush(); await f.advance(1000);
+    f.c.requestThingRelay(identity('a'), true); await flush(); await f.advance(1000);
     assert.deepEqual(f.writes, [['a', 100]]);
     assert.equal(f.events[0].identity, identity('a')); assert.equal(f.events[0].outcome, 'confirmed');
   });
 }
 test('production constructor denies Thing writes', async t => {
   const f = await setup(t, 'denied');
-  assert.throws(() => f.c.requestThing(identity('a'), true)); assert.equal(f.writes.length, 0);
+  assert.throws(() => f.c.requestThingRelay(identity('a'), true)); assert.equal(f.writes.length, 0);
 });
 test('queued opposite targets coalesce without crossing Thing identities', async t => {
   const f = await setup(t);
-  f.c.requestThing(identity('a'), true); f.c.requestThing(identity('a'), false); f.c.requestThing(identity('b'), true);
+  f.c.requestThingRelay(identity('a'), true); f.c.requestThingRelay(identity('a'), false); f.c.requestThingRelay(identity('b'), true);
   await flush(); await f.advance(2000);
   assert.deepEqual(f.writes, [['b', 100]]);
 });
@@ -91,12 +92,12 @@ for (const change of ['mid', 'capability', 'missing']) {
         delete f.data.myThings.things.a;
       }
     };
-    f.c.requestThing(identity('a'), true); await flush();
+    f.c.requestThingRelay(identity('a'), true); await flush();
     assert.equal(f.writes.length, 0); assert.equal(f.events.length, 0); assert(f.warnings.length);
   });
   test('confirmation rejects ' + change, async t => {
     const f = await setup(t);
-    f.c.requestThing(identity('a'), true); await flush();
+    f.c.requestThingRelay(identity('a'), true); await flush();
     if (change === 'mid') {
       f.data.system.mid = 'new';
     }
@@ -110,23 +111,23 @@ for (const change of ['mid', 'capability', 'missing']) {
   });
 }
 test('acknowledgement alone times out and cancels unresolved queued commands', async t => {
-  const f = await setup(t, 'never'); f.c.requestThing(identity('a'), true); await flush();
-  f.c.requestThing(identity('b'), true); await f.advance(31000);
+  const f = await setup(t, 'never'); f.c.requestThingRelay(identity('a'), true); await flush();
+  f.c.requestThingRelay(identity('b'), true); await f.advance(31000);
   assert.deepEqual(f.writes, [['a', 100]]); assert.equal(f.events.length, 0); assert(f.warnings.length >= 2);
 });
 test('explicit rejection is not retried', async t => {
-  const f = await setup(t, 'reject'); f.c.requestThing(identity('a'), true); await flush();
+  const f = await setup(t, 'reject'); f.c.requestThingRelay(identity('a'), true); await flush();
   assert.equal(f.writes.length, 1); assert.equal(f.events.length, 0); assert(f.warnings.length);
 });
 test('shutdown cancels confirmation and later writes', async t => {
-  const f = await setup(t); f.c.requestThing(identity('a'), true); await flush(); f.c.stop(); await f.advance(1000);
-  assert.equal(f.events.length, 0); assert.throws(() => f.c.requestThing(identity('b'), true));
+  const f = await setup(t); f.c.requestThingRelay(identity('a'), true); await flush(); f.c.stop(); await f.advance(1000);
+  assert.equal(f.events.length, 0); assert.throws(() => f.c.requestThingRelay(identity('b'), true));
 });
 
 
 test('expired queued intentions never revive after recovery', async t => {
   const f = await setup(t);
-  f.c.requestThing(identity('a'), true);
+  f.c.requestThingRelay(identity('a'), true);
   t.mock.timers.tick(60001);
   await flush(); await f.advance(31000);
   assert.equal(f.writes.length, 0); assert.equal(f.events.length, 0);
@@ -137,7 +138,7 @@ test('Thing, HVAC and light intentions share ordered execution', async t => {
   f.data.myLights = { lights: { l1: { id: 'l1', state: 'off', relay: true } } };
   f.data.aircons = { ac1: { info: { uid: 'unit', name: 'AC', fan: 'low', state: 'on', mode: 'cool', myZone: 0 }, zones: {} } };
   await f.advance(30000);
-  f.c.requestThing(identity('a'), true);
+  f.c.requestThingRelay(identity('a'), true);
   f.c.requestLight(JSON.stringify(['AdvantageAir', 'mid', 'light', 'l1']), 'state', true);
   f.c.requestFanSpeed(JSON.stringify(['AdvantageAir', 'mid', 'unit', 'aircon']), 75);
   await flush(); await f.advance(4000);
@@ -146,7 +147,7 @@ test('Thing, HVAC and light intentions share ordered execution', async t => {
 
 for (const phase of ['preflight', 'confirmation']) {
   test('qualification revoked at ' + phase + ' fails closed', async t => {
-    const f = await setup(t); f.c.requestThing(identity('a'), true);
+    const f = await setup(t); f.c.requestThingRelay(identity('a'), true);
     if (phase === 'confirmation') {
       await flush();
     }
@@ -157,14 +158,14 @@ for (const phase of ['preflight', 'confirmation']) {
 }
 
 test('inversion change during confirmation cannot redefine the requested endpoint', async t => {
-  const f = await setup(t); f.c.requestThing(identity('a'), true); await flush();
+  const f = await setup(t); f.c.requestThingRelay(identity('a'), true); await flush();
   f.model.overrides = [{ controllerId: 'mid', id: 'a', invert: true }];
   await f.advance(1000); assert.equal(f.events.length, 0); assert.equal(f.writes.length, 1);
 });
 
 test('same Thing ID on a different controller cannot be admitted', async t => {
   const f = await setup(t);
-  assert.throws(() => f.c.requestThing(JSON.stringify(['AdvantageAir', 'other', 'thing', 'a']), true));
+  assert.throws(() => f.c.requestThingRelay(JSON.stringify(['AdvantageAir', 'other', 'thing', 'a']), true));
   assert.equal(f.writes.length, 0);
 });
 
@@ -173,7 +174,7 @@ for (const initial of [0, 100]) {
   test('accepted raw target survives queued inversion change, including unchanged path ' + initial, async t => {
     const f = await setup(t);
     f.data.myThings.things.a.value = initial;
-    f.c.requestThing(identity('a'), true);
+    f.c.requestThingRelay(identity('a'), true);
     f.model.overrides = [{ controllerId: 'mid', id: 'a', invert: true }];
     await flush();
     assert.equal(f.writes.length, 0);
@@ -184,9 +185,9 @@ for (const initial of [0, 100]) {
 
 test('explicit replacement under changed inversion does not coalesce with incompatible target', async t => {
   const f = await setup(t);
-  f.c.requestThing(identity('a'), true);
+  f.c.requestThingRelay(identity('a'), true);
   f.model.overrides = [{ controllerId: 'mid', id: 'a', invert: true }];
-  f.c.requestThing(identity('a'), true);
+  f.c.requestThingRelay(identity('a'), true);
   f.data.myThings.things.a.value = 100;
   await flush(); await f.advance(1000);
   assert.deepEqual(f.writes, [['a', 0]]);
@@ -204,8 +205,8 @@ for (const change of ['qualification', 'inversion']) {
         f.model.overrides = [{ controllerId: 'mid', id: 'a', invert: true }];
       }
     };
-    f.c.requestThing(identity('a'), true);
-    f.c.requestThing(identity('b'), true);
+    f.c.requestThingRelay(identity('a'), true);
+    f.c.requestThingRelay(identity('b'), true);
     await flush();
     assert.deepEqual(f.writes, [['b', 100]]);
     assert.equal(f.model.reads, 2, 'only two preflight reads; no local-failure reconciliation');
@@ -221,7 +222,7 @@ for (const change of ['qualification', 'inversion']) {
 for (const invalid of ['missing', 'capability']) {
   test('confirmation publishes valid controller snapshot despite invalid Thing: ' + invalid, async t => {
     const f = await setup(t);
-    f.c.requestThing(identity('a'), true); await flush();
+    f.c.requestThingRelay(identity('a'), true); await flush();
     if (invalid === 'missing') {
       delete f.data.myThings.things.a;
     } else {
@@ -237,8 +238,8 @@ for (const invalid of ['missing', 'capability']) {
 
 test('in-flight opposite target confirms supersession then final raw endpoint', async t => {
   const f = await setup(t);
-  f.c.requestThing(identity('a'), true); await flush();
-  f.c.requestThing(identity('a'), false);
+  f.c.requestThingRelay(identity('a'), true); await flush();
+  f.c.requestThingRelay(identity('a'), false);
   await f.advance(2000);
   assert.deepEqual(f.writes, [['a', 100], ['a', 0]]);
   assert.deepEqual(f.events.map(e => e.superseded), [true, false]);
@@ -248,8 +249,8 @@ test('in-flight opposite target confirms supersession then final raw endpoint', 
 test('independent coordinators isolate identical Thing IDs on different MIDs', async t => {
   const first = await setup(t);
   const second = await setup(t, '', 'other', false);
-  first.c.requestThing(identity('a'), true);
-  second.c.requestThing(JSON.stringify(['AdvantageAir', 'other', 'thing', 'a']), true);
+  first.c.requestThingRelay(identity('a'), true);
+  second.c.requestThingRelay(JSON.stringify(['AdvantageAir', 'other', 'thing', 'a']), true);
   await flush(); await first.advance(1000);
   assert.deepEqual(first.writes, [['a', 100]]);
   assert.deepEqual(second.writes, [['a', 100]]);
@@ -258,7 +259,7 @@ test('independent coordinators isolate identical Thing IDs on different MIDs', a
 
 test('shutdown from observation callback cannot confirm a Thing', async t => {
   const f = await setup(t);
-  f.c.requestThing(identity('a'), true); await flush();
+  f.c.requestThingRelay(identity('a'), true); await flush();
   f.model.updated = () => f.c.stop();
   await f.advance(1000);
   assert.equal(f.events.length, 0);

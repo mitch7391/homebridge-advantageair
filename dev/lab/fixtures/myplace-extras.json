@@ -73,6 +73,18 @@
         "name": "Living Room Blind",
         "channelDipState": 2,
         "value": 100
+      },
+      "thingRelay1": {
+        "id": "thingRelay1",
+        "name": "General Relay 1",
+        "channelDipState": 8,
+        "value": 0
+      },
+      "thingRelay2": {
+        "id": "thingRelay2",
+        "name": "General Relay 2",
+        "channelDipState": 8,
+        "value": 100
       }
     }
   }

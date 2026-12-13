@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { ThingSelection, thingCards, lightsOnly, hasUnusableLightingValues } from '../../homebridge-ui/public/discovery.mjs';
 import { Draft, DraftStatusPresentation } from '../../homebridge-ui/public/draft.mjs';
 
-const observation = id => ({ id, controllerId: 'mid', name: 'Same name', capability: 'garage-gate-capable', status: 'automatic-candidate' });
+const observation = id => ({ id, controllerId: 'mid', name: 'Same name',
+  qualification: 'supported', capability: 'garage-gate-capable', status: 'automatic-candidate' });
 const result = things => ({ status: 'present', things });
 const fixture = () => [{ platform: 'AdvantageAir', name: 'Log', future: true, devices: [
   { ipAddress: '192.0.2.1', hidden: 7, things: [{ controllerId: 'mid', id: 'a', invert: true, disabled: true }] },
@@ -162,7 +163,7 @@ test('Thing presentation uses native switches, concise labels and one developmen
   assert(app.includes('Reverse open/closed commands and feedback'));
   assert.match(app, /'zoneControlType', 'port'/);
   assert.doesNotMatch(app, /Saved observation safety:|Physical state unknown|toLocaleTimeString|—/);
-  assert.equal(html.split('Supported garage doors, gates, blinds and lights use native HomeKit controls after saving and restarting.').length, 2);
+  assert.equal(html.split('Supported garage doors, gates, blinds, relays and lights use native HomeKit controls after saving and restarting.').length, 2);
   assert.match(html, /thing-tabs .nav-link { color: #fff/);
   assert(html.includes('var(--aa-recovery-colour, inherit)'));
   assert(html.includes('.thing-recovery:hover { text-decoration: underline; }'));
@@ -573,9 +574,10 @@ for (const dip of [1, 2]) {
 test('blind wording exposes configuration only and preserves wrapping native switches', async () => {
   const html = await readFile(new URL('../../homebridge-ui/public/index.html', import.meta.url), 'utf8');
   const app = await readFile(new URL('../../homebridge-ui/public/app.mjs', import.meta.url), 'utf8');
-  assert.match(html, /garage doors, gates, blinds and lights use native HomeKit controls/);
+  assert.match(html, /garage doors, gates, blinds, relays and lights use native HomeKit controls/);
   assert.match(app, /'blind-capable': 'Blind'/); assert.match(app, /physical position and movement feedback are unavailable/);
-  assert(app.includes('!input.checked && thing.capability === \'blind-capable\' ? undefined : input.checked'));
+  assert(app.includes('const sparse = [\'blind-capable\', \'relay-capable\'].includes(thing.capability)'));
+  assert(app.includes('!input.checked && sparse ? undefined : input.checked'));
   assert.doesNotMatch(app, /HoldPosition|TargetPosition|setThings|requestThingBlind/);
 });
 
