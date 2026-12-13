@@ -1,5 +1,7 @@
 import { acceptBlindTarget, eligibleThingBlind, planThingBlind } from './thingBlindCommand.js';
 import type { BlindTarget } from './thingBlindCommand.js';
+import { acceptRelayTarget, eligibleThingRelay, planThingRelay } from './thingRelayCommand.js';
+import type { RelayTarget } from './thingRelayCommand.js';
 import { eligibleThingLight, planThingLight } from './thingLightCommand.js';
 import { eligibleThing, planThing, denyThingCommands, ThingCommandError } from './thingCommand.js';
 import type { ThingCommandPolicy, ThingEndpoint } from './thingCommand.js';
@@ -26,6 +28,7 @@ import { ControllerBusyError, validateSystemData } from './systemData.js';
 import { AirconCommandRejectedError, TransientControllerReadError } from './advantageAirClient.js';
 
 export interface ControllerClient {
+  requestThingRelay?(id: string, value: ThingEndpoint, signal?: AbortSignal): Promise<unknown>;
   requestThingBlind?(id: string, value: ThingEndpoint, signal?: AbortSignal): Promise<unknown>;
   requestThingLight?(id: string, value: number, signal?: AbortSignal): Promise<unknown>;
   requestThing?(id: string, value: ThingEndpoint, signal?: AbortSignal): Promise<unknown>;
@@ -48,9 +51,10 @@ export type ControllerCommandConfirmation = {
   name: string;
   outcome: 'confirmed' | 'unchanged';
   superseded: boolean;
-} & Exclude<Request, { kind: 'thing' | 'thingBlind' }>;
+} & Exclude<Request, { kind: 'thing' | 'thingBlind' | 'thingRelay' }>;
 
 type Request = { kind: 'thingBlind'; accepted: BlindTarget } | { kind: 'thingLight'; value: number; capability: 'relay' | 'dimmer' }
+  | { kind: 'thingRelay'; accepted: RelayTarget }
   | { kind: 'thing'; on: boolean; raw: ThingEndpoint } | { kind: 'lightOn'; on: boolean }
   | { kind: 'lightBrightness'; brightness: number }
   | { kind: 'timer'; active: boolean; seconds: number; replace: boolean }
@@ -127,6 +131,29 @@ export class ControllerCoordinator {
     }
     this.desired.clear();
     this.queued.clear();
+  }
+
+  readThingRelay(identity: string, target = false): boolean {
+    this.available();
+    const key = this.key(identity, 'thingRelay');
+    if (this.faults.has(key)) {
+      throw new ThingCommandError('Relay command could not be confirmed.');
+    }
+    const pending = this.desired.get(key);
+    if (target && pending?.kind === 'thingRelay') {
+      planThingRelay(this.state, pending.accepted, this.thingPolicy);
+      return pending.accepted.on;
+    }
+    return eligibleThingRelay(this.state, identity, this.thingPolicy).on;
+  }
+
+  requestThingRelay(identity: string, on: boolean): void {
+    this.available();
+    if (!this.client.requestThingRelay) {
+      throw new ThingCommandError('Relay transport unavailable.');
+    }
+    const accepted = acceptRelayTarget(this.state, identity, on, this.thingPolicy);
+    this.admit(identity, accepted.name, { kind: 'thingRelay', accepted });
   }
 
   readThingBlind(identity: string, target = false): ThingEndpoint {
@@ -533,6 +560,9 @@ export class ControllerCoordinator {
     if (previous && ((request.kind === 'thingBlind' && previous.kind === 'thingBlind'
       && request.accepted.dip === previous.accepted.dip && request.accepted.inverted === previous.accepted.inverted
       && request.accepted.logical === previous.accepted.logical && request.accepted.raw === previous.accepted.raw)
+      || (request.kind === 'thingRelay' && previous.kind === 'thingRelay'
+      && request.accepted.on === previous.accepted.on && request.accepted.inverted === previous.accepted.inverted
+      && request.accepted.raw === previous.accepted.raw)
       || (request.kind === 'thingLight' && previous.kind === 'thingLight'
       && request.value === previous.value && request.capability === previous.capability)
       || (request.kind === 'thing' && previous.kind === 'thing' && request.on === previous.on && request.raw === previous.raw)
@@ -599,6 +629,18 @@ export class ControllerCoordinator {
   }
 
   private plan(data: SystemData, intent: Intent): ExecutionPlan {
+    if (intent.kind === 'thingRelay') {
+      const fresh = (snapshot: SystemData) => ({ data: snapshot, lastAttemptFailed: false, lastSuccessAt: Date.now() });
+      const plan = planThingRelay(fresh(data), intent.accepted, this.thingPolicy);
+      const validate = () => {
+        planThingRelay(fresh(data), intent.accepted, this.thingPolicy);
+      };
+      return plan.unchanged ? { kind: 'unchanged', validate } : {
+        kind: 'command', validate,
+        send: signal => this.client.requestThingRelay!(plan.id, intent.accepted.raw, signal),
+        matches: current => plan.matches(fresh(current)),
+      };
+    }
     if (intent.kind === 'thingBlind') {
       const fresh = (snapshot: SystemData) => ({ data: snapshot, lastAttemptFailed: false, lastSuccessAt: Date.now() });
       const plan = planThingBlind(fresh(data), intent.accepted, this.thingPolicy);
@@ -822,11 +864,15 @@ export class ControllerCoordinator {
         this.thingPolicy.onBlindConfirmation?.({ identity: intent.identity, endpoint: intent.accepted.logical, outcome, superseded });
         return;
       }
+      if (intent.kind === 'thingRelay') {
+        this.thingPolicy.onRelayConfirmation?.({ identity: intent.identity, on: intent.accepted.on, outcome, superseded });
+        return;
+      }
       if (intent.kind === 'thing') {
         this.thingPolicy.onConfirmation?.({ identity: intent.identity, on: intent.on, outcome, superseded });
         return;
       }
-      const request: Exclude<Request, { kind: 'thing' | 'thingBlind' }> = intent.kind === 'thingLight'
+      const request: Exclude<Request, { kind: 'thing' | 'thingBlind' | 'thingRelay' }> = intent.kind === 'thingLight'
         ? { kind: 'thingLight', value: intent.value, capability: intent.capability }
         : intent.kind === 'lightOn' ? { kind: 'lightOn', on: intent.on }
           : intent.kind === 'lightBrightness' ? { kind: 'lightBrightness', brightness: intent.brightness }
@@ -847,6 +893,9 @@ export class ControllerCoordinator {
   }
 
   private describe(intent: Intent): string {
+    if (intent.kind === 'thingRelay') {
+      return 'controller-reported endpoint ' + (intent.accepted.on ? 'On' : 'Off');
+    }
     return intent.kind === 'thingBlind' ? 'controller endpoint ' + intent.accepted.logical
       : intent.kind === 'thingLight' ? 'light level ' + intent.value + '%'
         : intent.kind === 'thing' ? 'controller-reported endpoint ' + (intent.on ? 'On' : 'Off')
@@ -870,7 +919,7 @@ export class ControllerCoordinator {
     }
     this.finish(intent);
     try {
-      const control = intent.kind === 'thingBlind' ? 'Blind' : intent.kind === 'thing' ? 'Thing'
+      const control = intent.kind === 'thingRelay' ? 'Relay' : intent.kind === 'thingBlind' ? 'Blind' : intent.kind === 'thing' ? 'Thing'
         : intent.kind === 'thingLight' || intent.kind === 'lightOn' || intent.kind === 'lightBrightness' ? 'Light'
           : intent.kind === 'timer' ? 'Timer' : intent.kind === 'zone' || intent.kind === 'percentage' ? 'Zone'
             : intent.kind === 'myZone' ? 'MyZone'
@@ -1165,13 +1214,13 @@ export class ControllerCoordinator {
             await this.wait(signal);
             const current = await this.readConfirmation(signal);
             check();
-            if (intent.kind === 'thing' || intent.kind === 'thingLight' || intent.kind === 'thingBlind') {
+            if (intent.kind === 'thing' || intent.kind === 'thingLight' || intent.kind === 'thingBlind' || intent.kind === 'thingRelay') {
               validateSystemData(current);
               this.observe(current);
               check();
             }
             const matches = plan.matches(current);
-            if (intent.kind !== 'thing' && intent.kind !== 'thingLight' && intent.kind !== 'thingBlind') {
+            if (intent.kind !== 'thing' && intent.kind !== 'thingLight' && intent.kind !== 'thingBlind' && intent.kind !== 'thingRelay') {
               this.observe(current);
             }
             check();

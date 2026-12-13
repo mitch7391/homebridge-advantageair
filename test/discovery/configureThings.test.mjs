@@ -14,7 +14,7 @@ const read = (data = snapshot(), entries) => configureThings(state(data), entrie
 const byId = (result, id = 't1', mid = 'synthetic-controller') =>
   result.things.find(t => t.id === id && t.controllerId === mid);
 
-test('omitted or empty overrides retain discovery and automatic candidates without operational exposure', () => {
+test('omitted or empty overrides retain discovery and supported relay candidates without creating configuration', () => {
   const data = snapshot({ t1: record('t1', 8) });
   const omitted = read(data);
   assert.equal(omitted.configurationStatus, 'default');
@@ -23,8 +23,8 @@ test('omitted or empty overrides retain discovery and automatic candidates witho
   assert.equal(omitted.things[0].override, undefined);
   assert.deepEqual(read(data, []).things, omitted.things);
   assert.equal(read(data, []).configurationStatus, 'valid');
-  assert.equal(omitted.things[0].qualification, 'unqualified');
-  assert.equal(omitted.things[0].operational, false);
+  assert.equal(omitted.things[0].qualification, 'supported');
+  assert.equal(omitted.things[0].operational, true);
 });
 
 test('type overrides remain exclusive to garage/gate capabilities', () => {
@@ -38,7 +38,7 @@ test('type overrides remain exclusive to garage/gate capabilities', () => {
       const configured = read(data, [config({ type })]).things[0];
       assert.equal(configured.status, decision ? 'confirmed-candidate' : 'invalid-override');
       assert.equal(configured.value.status, decision ? 'valid' : 'unavailable');
-      assert.equal(configured.qualification, [1, 2, 3, 4, 5, 10].includes(dip) ? 'supported' : 'unqualified');
+      assert.equal(configured.qualification, 'supported');
       assert.equal(configured.operational, decision);
     }
   }
@@ -86,7 +86,7 @@ test('blind, light and relay capability never grants position, speed, electrical
     const t = read(snapshot({ t1: raw })).things[0];
     assert.deepEqual(t.value, { status: 'valid', reportedValue: 100, logicalValue: 100, physicalState: 'unknown' });
     assert.equal(t.observation.reported.dimPercent, 50);
-    assert.equal(t.operational, [1, 2, 4, 5].includes(dip));
+    assert.equal(t.operational, true);
     raw.value = 50;
     assert.equal(read(snapshot({ t1: raw })).things[0].value.status, dip === 5 ? 'valid' : 'invalid');
   }
@@ -225,7 +225,7 @@ test('cross-collection ID collisions and unreadable lighting inventory are ambig
   const r = read(data);
   assert.equal(byId(r).status, 'ambiguous-lighting');
   assert.equal(byId(r, 't2').status, 'automatic-candidate');
-  assert.equal(byId(r, 't3').operational, false);
+  assert.equal(byId(r, 't3').operational, true);
   // A malformed light may still have a cached accessory, so do not rely on accepted lights only.
   data.myLights.lights.t1.state = 'invalid';
   assert.equal(byId(read(data)).status, 'ambiguous-lighting');
@@ -246,7 +246,7 @@ test('large inventories and duplicate names do not create overrides or change HV
   const r = read(data);
   assert.equal(r.things.length, 1000);
   assert.equal(new Set(r.things.map(t => t.identity)).size, 1000);
-  assert.ok(r.things.every(t => t.status === 'automatic-candidate' && !t.override && !t.operational));
+  assert.ok(r.things.every(t => t.status === 'automatic-candidate' && !t.override && t.operational));
   assert.deepEqual(read(data), r);
   assert.deepEqual(data, before);
   assert.deepEqual([discoverDevices(data), observeLights(data)], existing);
@@ -339,7 +339,7 @@ for (const dip of [1, 2]) {
     assert.equal(byId(configureThings({ data, lastAttemptFailed: true }, [config()])).operational, false);
     const other = read(snapshot({ t1: record('t1', dip) }, 'other'));
     assert.notEqual(other.things[0].identity, read(data).things[0].identity);
-    for (const unknown of ['1', '2', 8, 99]) {
+    for (const unknown of ['1', '2', '8', 99]) {
       assert.equal(read(snapshot({ t1: record('t1', unknown) })).things[0].qualification, 'unqualified');
     }
   });

@@ -305,7 +305,7 @@ for (const invert of [false, true]) {
   });
 }
 test('platform cannot qualify unsupported records through user flags, and polling never writes', async t => {
-  const c = await platform(t); c.data.myThings.things.relay = { id: 'relay', channelDipState: 8, value: 0 };
+  const c = await platform(t); c.data.myThings.things.relay = { id: 'relay', channelDipState: '8', value: 0 };
   c.config.devices[0].qualifies = true; c.config.devices[0].things = [{ controllerId: 'synthetic', id: 'relay' }];
   await c.advance(31000); assert.equal(c.p.accessories.size, 2); assert.equal(c.writes.length, 0);
   c.api.emit('shutdown'); await assert.rejects(c.char('TargetPosition').handleSetRequest(100)); assert.equal(c.writes.length, 0);

@@ -1,3 +1,4 @@
+import { RelayManager } from './accessories/relayManager.js';
 import { BlindManager } from './accessories/blindManager.js';
 import { claimController } from './discovery/controllerOwnership.js';
 import { lightId } from './api/lightCommand.js';
@@ -41,6 +42,7 @@ interface ConfiguredController {
   lightManager: LightManager;
   garageDoorManager: GarageDoorManager;
   blindManager: BlindManager;
+  relayManager: RelayManager;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -90,6 +92,7 @@ export class AdvantageAirPlatform implements DynamicPlatformPlugin {
         controller.lightManager.stop();
         controller.garageDoorManager.stop();
         controller.blindManager.stop();
+        controller.relayManager.stop();
       }
     });
   }
@@ -107,6 +110,7 @@ export class AdvantageAirPlatform implements DynamicPlatformPlugin {
     LightManager.prepareCachedAccessory(this.api, accessory);
     GarageDoorManager.prepareCachedAccessory(this.api, accessory);
     BlindManager.prepareCachedAccessory(this.api, accessory);
+    RelayManager.prepareCachedAccessory(this.api, accessory);
   }
 
   private configureControllers(devices: unknown): void {
@@ -237,6 +241,8 @@ export class AdvantageAirPlatform implements DynamicPlatformPlugin {
           }
           accessoryUpdateFailed = updateFailed;
         };
+        // Deny until construction is complete; policy and manager share the existing coordinator.
+        let relayManager: RelayManager | undefined = undefined;
         const poller = new ControllerCoordinator(client, (state, reason) => {
           latestState = state;
           const namesChanged = state.data && !state.lastAttemptFailed
@@ -320,7 +326,17 @@ export class AdvantageAirPlatform implements DynamicPlatformPlugin {
             diagnostic(name, event.name, 'MyZone', event.zoneName,
               event.step + ' step:', event.outcome, event.reason ?? '');
           }
-        }, { ...garageDoorPolicy(() => device.things), lighting: true, blinds: true });
+        }, { ...garageDoorPolicy(() => device.things), lighting: true, blinds: true, relays: true,
+          qualifies: identity => relayManager?.qualifies(identity) === true,
+          onRelayConfirmation: event => {
+            if (debug) {
+              diagnostic(name, 'Relay controller endpoint:', event.on ? 'On' : 'Off', event.outcome);
+            }
+          },
+        });
+
+        relayManager = new RelayManager(this.api, this.accessories, poller, () => device.things);
+        updateManagers.push(state => relayManager!.update(state));
 
         const blindManager = new BlindManager(this.api, this.accessories, poller, () => device.things);
         updateManagers.push(state => blindManager.update(state));
@@ -375,7 +391,8 @@ export class AdvantageAirPlatform implements DynamicPlatformPlugin {
 
         this.controllers.push({
           refreshAccessories: () => refreshAccessories(poller), name, debug, poller,
-          switchManager, thermostatManager, modeFanManager, percentageManager, myZoneManager, timerManager, lightManager, garageDoorManager, blindManager,
+          switchManager, thermostatManager, modeFanManager, percentageManager, myZoneManager, timerManager,
+          lightManager, garageDoorManager, blindManager, relayManager,
         });
       } catch (error) {
         const reason = error instanceof Error

@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { planThing, thingPayload } from '../../dist/api/thingCommand.js';
+import { thingPayload } from '../../dist/api/thingCommand.js';
+import { acceptRelayTarget, planThingRelay } from '../../dist/api/thingRelayCommand.js';
+const planRelay = (s, key, on, p, now) => planThingRelay(s, acceptRelayTarget(s, key, on, p, now), p, now);
 const identity = JSON.stringify(['AdvantageAir', 'mid', 'thing', 't1']);
 const state = () => ({ lastSuccessAt: 1000, lastAttemptFailed: false, data: {
   system: { mid: 'mid', hasLights: false }, aircons: {},
   myThings: { things: { t1: { id: 't1', channelDipState: 8, value: 0 } } },
 } });
-const policy = overrides => ({ overrides: () => overrides, qualifies: key => key === identity });
+const policy = overrides => ({ relays: true, overrides: () => overrides, qualifies: key => key === identity });
 
 test('payload restricts exactly one ID and numeric endpoints', () => {
   assert.equal(thingPayload('t1', 100), '{"id":"t1","value":100}');
@@ -19,15 +21,15 @@ test('payload restricts exactly one ID and numeric endpoints', () => {
 });
 
 test('default deny cannot be overridden by candidate classification or disabled false', () => {
-  assert.throws(() => planThing(state(), identity, true, undefined, 1000));
-  assert.throws(() => planThing(state(), identity, true, { ...policy([{ controllerId: 'mid', id: 't1', disabled: false }]), qualifies: () => false }, 1000));
+  assert.throws(() => planRelay(state(), identity, true, undefined, 1000));
+  assert.throws(() => planRelay(state(), identity, true, { ...policy([{ controllerId: 'mid', id: 't1', disabled: false }]), qualifies: () => false }, 1000));
 });
 
 for (const invert of [false, true]) {
   for (const on of [false, true]) {
     test('logical target inversion ' + invert + '/' + on, () => {
       const input = state(), before = globalThis.structuredClone(input);
-      const plan = planThing(input, identity, on, policy([{ controllerId: 'mid', id: 't1', invert }]), 1000);
+      const plan = planRelay(input, identity, on, policy([{ controllerId: 'mid', id: 't1', invert }]), 1000);
       assert.equal(plan.raw, on !== invert ? 100 : 0);
       assert.deepEqual(input, before);
     });
@@ -76,6 +78,6 @@ for (const [name, mutate, overrides] of [
 ]) {
   test('reject ' + name, () => {
     const s = state(); mutate(s);
-    assert.throws(() => planThing(s, identity, true, policy(overrides), 1000));
+    assert.throws(() => planRelay(s, identity, true, policy(overrides), 1000));
   });
 }

@@ -10,6 +10,7 @@ import process from 'node:process';
 import { promisify } from 'node:util';
 import { fileURLToPath, URL } from 'node:url';
 import test from 'node:test';
+import { exerciseExtrasRelays } from '../helpers/extrasRelays.mjs';
 
 const execute = promisify(execFile);
 const repository = fileURLToPath(new URL('../../', import.meta.url));
@@ -29,7 +30,7 @@ test('actual lab CLI startup, fixture replacement and repeated start preserve on
   });
   await fs.mkdir(path.join(runtime, 'storage'));
   await fs.writeFile(path.join(runtime, 'storage/config.json'), JSON.stringify({
-    bridge: { port: 51889 }, plugins: ['homebridge-cmd4-advantageair'],
+    bridge: { port: 51889 }, plugins: ['homebridge-advantageair'],
     platforms: [{ platform: 'AdvantageAir', devices: [{ ipAddress: '127.0.0.1', port: 52025 }] }],
   }));
   t.after(async () => {
@@ -70,6 +71,16 @@ test('actual lab CLI startup, fixture replacement and repeated start preserve on
   await cli('simulator', 'start');
   assert.equal((await cli('simulator', 'status')).stdout, firstStatus);
   assert.equal((await read()).aircons.ac1.info.myZone, 1);
+  const clear = await globalThis.fetch('http://127.0.0.1:52025/reInit');
+  assert.equal(clear.status, 200);
+  await clear.text();
+  url.searchParams.set('load', path.join(repository, 'dev/lab/fixtures/myplace-extras.json'));
+  const extras = await globalThis.fetch(url);
+  assert.equal(extras.status, 200);
+  await extras.text();
+  assert.equal((await read()).system.mid, 'lab-myplace-extras');
+  await exerciseExtrasRelays(t, 52025);
+  assert.equal((await cli('simulator', 'status')).stdout, firstStatus);
   assert.match((await cli('simulator', 'stop')).stdout, /simulator: stopped/);
   assert.match((await cli('simulator', 'status')).stdout, /simulator: stopped/);
 });

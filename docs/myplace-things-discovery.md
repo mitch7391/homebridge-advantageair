@@ -79,8 +79,8 @@ is available. ObstructionDetected=false is the legacy compatibility convention,
 not proof of an unobstructed doorway. Failed communication is a HomeKit error.
 
 Invalid, partial, missing or stale observations retain existing accessories unavailable.
-Only explicit valid exclusions remove them. Generic relay Things are not
-operational through this integration. Existing myLights behaviour is unchanged.
+Only authoritative explicit exclusions remove them. Numeric DIP 8 relays use
+the separate native Switch implementation described below. Existing myLights behaviour is unchanged.
 Production command admission uses saved settings, never the custom UI draft.
 DIP 10 firmware behaviour and physical readback timing remain beta validation topics.
 The foundation below remains shared by runtime eligibility and read-only UI discovery.
@@ -171,7 +171,7 @@ and non-operational. UI discovery never sends commands or saves configuration.
 | 3, 10 | Garage/gate-capable | Automatic GarageDoorOpener; optional garage/gate presentation |
 | 4 | On/Off light-capable | Automatic, subject to lighting identity resolution |
 | 5 | Dimmable light-capable | Automatic, subject to dimming and lighting identity qualification |
-| 8 | General relay-capable | Automatic Switch only after maintained-output behaviour is verified |
+| 8 | General relay-capable | Native Switch with maintained binary controller endpoints; physical behaviour unqualified |
 | Other/malformed | Unknown | Diagnostics only; no automatic exposure |
 
 DIP 8 does not distinguish momentary from maintained operation or identify the
@@ -302,7 +302,7 @@ duplicated into the Things UI. Unknown or unsupported discoveries remain diagnos
 Existing identifiable saved overrides remain accessible, including lights and
 unavailable identities, and are preserved even when editing is unsafe.
 
-Automatic UI presentation does not authorise commands. Only valid garage/gate, blind and lighting Things
+Automatic UI presentation does not authorise commands. Only valid garage/gate, blind, relay and lighting Things
 are operational through the saved runtime configuration. No new capabilities or override fields
 are introduced. Discovery, rendering and selection never create saved entries;
 only explicit user edits create or change sparse overrides.
@@ -312,7 +312,18 @@ only the disabled flag and preserve other overrides. Do not silently save every
 discovered device or remove entries on failed/partial reads.
 
 The custom UI uses bounded read-only discovery with saved/draft separation.
-General relay operation remains deferred. No hardware qualification settings are introduced.
+In 3E.3 each identified relay has a Relay card for its generic Apple Home Switch.
+Disable Thing excludes it from operation when the saved configuration is applied.
+Invert reverses both logical On/Off requests and controller-reported feedback.
+Neither option identifies the connected equipment or verifies operation physically.
+
+Like blinds, relays store only enabled exceptions. Clearing a setting on an identified
+relay removes the field and redundant false defaults from that edited override.
+Clearing its last setting removes an identity-only record. A collection created
+by the current draft disappears when empty. Pre-existing arrays and untouched
+records remain intact. Unavailable identities keep the conservative generic editing
+rules. Homebridge Save applies the draft to configuration, while Cancel discards it.
+Discovery never sends a control request or creates settings.
 
 ## Inventory completeness contract
 
@@ -337,17 +348,32 @@ This section records the original singular-endpoint foundation. Increment 3C abo
 extends the same queue with a separate plural-endpoint lighting planner; lighting
 has no inversion and DIP 5 accepts percentages.
 
-The native client now has a strictly validated, single-Thing endpoint transport.
-The coordinator admits logical maintained-relay targets through its existing
+That historical foundation used a strictly validated singular endpoint transport.
+Increment 3E.1 replaces its synthetic relay path with a dedicated plural `/setThings`
+boundary; the singular `/setThing` planner is now exclusively garage/gate capable.
+The coordinator admits explicitly qualified synthetic maintained-relay targets through its existing
 queue, fresh preflight and bounded readback path. An acknowledgement is not
 confirmation: success means the same controller/Thing reports the planned raw
 endpoint, not that electrical output or physical equipment state was verified.
 Ambiguous delivery is read back and never automatically resent.
 
 A bare coordinator denies Thing commands. The production platform explicitly supplies
-saved sparse overrides, the garage/gate policy and explicit Things-lighting eligibility. The legacy internal qualifies callback
-remains available only for synthetic relay regression tests. It is not user configuration.
-The feature runtime enables blinds through a separate endpoint-only planner; production relay operation remains disabled.
+saved sparse overrides, the garage/gate policy and explicit Things-lighting eligibility. Relay tests require both
+an internal `relays: true` policy and an identity-specific `qualifies` callback. Neither is user configuration.
+The feature runtime enables blinds through a separate endpoint-only planner. Relay
+activation was disabled in 3E.1; 3E.2B adds the ownership policy described below.
+
+The relay foundation accepts only numeric DIP 8 and numeric raw endpoints 0/100.
+Its logical Boolean target is mapped through saved inversion exactly once, retained
+at admission and revalidated before dispatch and during readback. Fresh same-state
+requests are suppressed only after execution preflight. One keyed record is sent
+through the existing client queue; there is no endpoint fallback or write retry.
+At the 3E.1 qualification boundary, shared relay discovery remained non-operational,
+with no relay accessory, manager, UI activation or simulator extension. Maintained binary relay behaviour is
+an unverified hardware assumption, not evidence of electrical feedback, equipment
+function, pulse/toggle support or physical completion. PR #164 was a provisional
+dependency during 3E.1. It has since merged; baseline reconciliation preserved all
+accepted relay source bytes against the identical merged source tree.
 
 The planner requires a non-failed snapshot younger than 90 seconds, consistent
 system data, a complete unambiguous Things inventory, the exact composite
@@ -357,7 +383,7 @@ eligibility at admission, preflight, dispatch and confirmation. Inversion maps
 the logical target once; readback compares the raw endpoint and rejects changes
 to inversion during execution. Last-good failed reads never authorize writes.
 
-DIP 8 production operation remains deferred. Pulses, movement estimation,
+DIP 8 physical qualification remains outstanding. Pulses, movement estimation,
 obstruction sensing and physical position confirmation remain out of scope.
 
 
@@ -390,8 +416,75 @@ retain cached blinds unavailable; explicit removal requires fresh, valid and com
 controller evidence. Re-enable uses the same UUID, but removed Apple Home room,
 scene and automation associations are not guaranteed to return.
 
-Deferred final-integration review: reproduce cross-family Things exclusion consistency;
-consider continuous saved-exclusion recovery coverage; strengthen native rejection
-confirmation-event evidence; distinguish intermediate and final fingerprints.
+Things exclusion authority was corrected for garage/gate and Things lights in
+3E.2A, and unified with Blinds and Relays in 3E.2B, including continuous saved
+exclusion recovery. Combined integration remains outstanding. Retain the shared
+confirmation observer-ordering observation for targeted final integration review;
+distinguish intermediate and final evidence fingerprints.
 Node 26 qualification and the packaged-runtime filesystem-write audit remain later
 Homebridge Verified readiness work, not completed qualification.
+
+## Native general relays (Increment 3E.2B)
+
+Eligible numeric DIP 8 Things now create native Switch accessories with a Boolean
+On characteristic in this unreleased candidate. Only numeric raw endpoints 0 (Off)
+and 100 (On) are supported. Saved Invert reverses command and controller readback
+interpretation exactly once through the accepted relay planner. Names and button
+labels do not select equipment types. No Fan, Lightbulb, Outlet, pulse duration or
+arbitrary numerical control is inferred. The maintained binary model remains an
+unverified physical-hardware assumption: readback is controller-reported state,
+not independent electrical feedback, equipment safety or completion evidence.
+
+The shared projection reports implemented protocol support without granting command
+authority. The platform supplies an explicit relay policy linked to its RelayManager.
+The manager independently checks fresh protocol eligibility, exact controller-scoped
+Thing identity and current ownership of the compatible cached Switch object. This
+avoids a registration/qualification cycle. A bare coordinator still denies relay
+commands. Saved overrides and unsaved UI drafts cannot create ownership. The shared
+coordinator retains admission, fresh execution preflight, dispatch and confirmation
+checks, including inversion revalidation. Same-state suppression follows preflight;
+ambiguous delivery is read back without automatic retransmission.
+
+While a request remains pending and eligible, the native Switch displays its
+latest accepted logical On/Off target. This keeps older observations during
+preflight and readback from reversing the displayed request. Without a pending
+request the Switch follows the observed logical endpoint. The coordinator keeps
+observations separate and confirms a dispatched command only on fresh, eligible
+readback matching the requested raw endpoint. Neither the displayed request nor
+a transport acknowledgement confirms operation.
+
+Rejected or unconfirmed commands fault the Switch. A subsequent valid observation
+restores availability and reports the controller state. No independent physical
+equipment feedback is available.
+
+All four native Things families share exclusion authority. Disable immediately denies
+operation; unregistration additionally requires successful valid system data, a finite
+non-future timestamp younger than 90 seconds, complete valid inventory, matching MID,
+valid explicit saved exclusion, deterministic UUID and unambiguous compatible cached
+markers and actual service. Platform controller ownership remains a separate gate.
+When the record exists, its capability must match the cached family. An individually
+absent record in an authoritative complete inventory may be explicitly excluded, as
+may a compatible record with an invalid endpoint. Neither case independently grants
+command eligibility. Uncertain exclusion retains the accessory unavailable until an
+authoritative observation arrives, even when Disable remains continuously saved.
+
+Blinds and Relays retain incompatible cached family ownership through capability
+changes, Disable and re-enable. Mixed-service or conflicting-marker caches are
+quarantined without conversion, replacement or ownership release. Removed objects'
+callbacks cannot regain authority after same-UUID re-registration: callbacks must
+belong to the current cache object. Existing garage/gate and Things-light callbacks
+retain the same protection. Ordinary light and HVAC exclusion semantics are unchanged.
+
+Relay identity is [AdvantageAir, MID, thing, ID], independent of address, name,
+inversion or exclusion, and distinct from ordinary [AdvantageAir, MID, light, ID].
+Failed reads, incomplete inventories and absence alone retain unavailable accessories.
+Recovery uses valid observations. No default settings are persisted.
+
+Re-enabling a deliberately excluded relay restores its Homebridge UUID. Apple Home
+manages room and display preferences separately. During Extras commissioning,
+General Relay 2 returned to the default room and its selected Fan display reverted
+to Switch. Check these preferences after re-enabling a relay.
+
+The [Extras lab results](developer-lab.md#general-relay-commissioning) cover
+automated and owner-led simulator checks. Physical Blind and Relay qualification,
+combined Beta 4 integration and release qualification remain outstanding.

@@ -45,7 +45,12 @@ legacy setup.
   Node 26 remains outside the current engine range.
 - Know how to stop/disable the Advantage Air entries or their dedicated Cmd4
   bridge. Do not disable unrelated Cmd4 accessories unnecessarily.
-- Check whether you use v3 features absent from native v4, such as relay Things, light groups/scenes or mode-specific legacy timers.
+- Check whether you use v3 features absent from native v4, such as light groups/scenes or mode-specific legacy timers.
+  The unreleased candidate exposes eligible numeric DIP 8 Things as Switches.
+  Disable excludes a relay. Invert reverses logical On/Off for commands and readback.
+  The controller reports 0 or 100 without independent equipment feedback.
+  Physical behaviour remains unverified. Check room and display settings after
+  re-enabling a relay, even when its Homebridge UUID is unchanged.
   Native garage/gate and Things lighting use composite MID/Thing identities; Cmd4 cache records are not migrated.
   Ordinary native light UUIDs remain unchanged. A change between ordinary and Things representation
   does not automatically transfer identity or Apple Home assignments. Things dimmers couple brightness

@@ -7,6 +7,7 @@ import { PLATFORM_NAME, PLUGIN_NAME } from '../settings.js';
 import { GarageDoorAccessory } from './garageDoorAccessory.js';
 import { updateAccessoryName } from './accessoryName.js';
 import { updateAccessoryInformation } from './accessoryInformation.js';
+import { canExcludeThing, ownsThingFamily, quarantineThing } from './thingExclusion.js';
 
 export class GarageDoorManager {
   private readonly handlers = new Map<string, GarageDoorAccessory>();
@@ -19,6 +20,10 @@ export class GarageDoorManager {
   static prepareCachedAccessory(api: API, accessory: PlatformAccessory): void {
     if (accessory.context.advantageAirGarage !== true || accessory.context.advantageAirThingLight === true
       || accessory.context.advantageAirBlind === true) {
+      return;
+    }
+    if (!ownsThingFamily(api, accessory, 'garage', true)) {
+      quarantineThing(api, accessory);
       return;
     }
     const unavailable = () => {
@@ -36,18 +41,15 @@ export class GarageDoorManager {
     for (const thing of projection.things) {
       const uuid = this.api.hap.uuid.generate(thing.identity);
       const cached = this.accessories.get(uuid);
-      if (thing.status === 'excluded' && !state.lastAttemptFailed
-        && typeof state.data?.system.mid === 'string' && state.data.system.mid.trim() === thing.controllerId) {
-        if (cached?.context.advantageAirGarage === true && cached.context.advantageAirThingLight !== true
-          && cached.context.advantageAirBlind !== true) {
+      if (thing.status === 'excluded') {
+        if (cached && canExcludeThing(this.api, state, projection, thing, cached, 'garage')) {
           this.api.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [cached]);
           this.accessories.delete(uuid);
           this.handlers.delete(thing.identity);
         }
         continue;
       }
-      if (cached && (cached.context.advantageAirGarage !== true || cached.context.advantageAirThingLight === true
-        || cached.context.advantageAirBlind === true)) {
+      if (cached && !ownsThingFamily(this.api, cached, 'garage')) {
         continue;
       }
       try {
@@ -65,7 +67,8 @@ export class GarageDoorManager {
       }
       if (!this.handlers.has(thing.identity)) {
         const use = () => {
-          if (this.stopped || !this.present.has(thing.identity)) {
+          if (this.stopped || !this.present.has(thing.identity) || this.accessories.get(uuid) !== accessory
+            || !ownsThingFamily(this.api, accessory, 'garage')) {
             throw new ThingCommandError('Thing unavailable.');
           }
         };

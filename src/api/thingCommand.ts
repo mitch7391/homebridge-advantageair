@@ -12,6 +12,8 @@ export interface ThingCommandPolicy {
   garageDoors?: boolean;
   lighting?: boolean;
   blinds?: boolean;
+  relays?: boolean;
+  onRelayConfirmation?: (event: { identity: string; on: boolean; outcome: 'confirmed' | 'unchanged'; superseded: boolean }) => void;
   onBlindConfirmation?: (event: { identity: string; endpoint: ThingEndpoint; outcome: 'confirmed' | 'unchanged'; superseded: boolean }) => void;
   qualifies: (identity: string) => boolean;
   onConfirmation?: (event: { identity: string; on: boolean; outcome: 'confirmed' | 'unchanged'; superseded: boolean }) => void;
@@ -38,9 +40,8 @@ export function eligibleThing(state: ControllerPollState, identity: string,
   validateSystemData(state.data);
   const projection = configureThings(state, policy.overrides());
   const thing = projection.things.find(t => t.identity === identity);
-  const supported = policy.garageDoors === true ? thing?.operational === true && thing.observation?.capability === 'garage-gate-capable'
-    : thing?.status === 'automatic-candidate' && thing.observation?.capability === 'relay-capable'
-      && policy.qualifies(identity) === true;
+  // The singular transport is exclusively the garage/gate command contract.
+  const supported = policy.garageDoors === true && thing?.operational === true && thing.observation?.capability === 'garage-gate-capable';
   if (projection.discovery.status !== 'present' || !thing || thing.value.status !== 'valid' || !supported) {
     throw new ThingCommandError('Thing is not eligible for this command.');
   }

@@ -165,10 +165,10 @@ export function configureThings(state: ControllerPollState, input: unknown): Con
     }
     return Object.freeze({ identity: key, controllerId: observation?.controllerId ?? entry!.controllerId,
       id: observation?.id ?? entry!.id, ...(override ? { override } : {}), ...(observation ? { observation } : {}), status,
-      qualification: ['blind-capable', 'garage-gate-capable', 'on-off-light-capable', 'dimmable-light-capable'].includes(capability!)
+      qualification: ['blind-capable', 'garage-gate-capable', 'on-off-light-capable', 'dimmable-light-capable', 'relay-capable'].includes(capability!)
         ? 'supported' as const : 'unqualified' as const,
       operational: discovery.status === 'present'
-        && ['blind-capable', 'garage-gate-capable', 'on-off-light-capable', 'dimmable-light-capable'].includes(capability!)
+        && ['blind-capable', 'garage-gate-capable', 'on-off-light-capable', 'dimmable-light-capable', 'relay-capable'].includes(capability!)
         && ['automatic-candidate', 'confirmed-candidate'].includes(status)
         && observation !== undefined && interpretValue(observation, false).status === 'valid',
       value: observation && ['automatic-candidate', 'needs-type', 'confirmed-candidate', 'excluded'].includes(status)

@@ -42,7 +42,7 @@ test('saved manifest authorizes opaque tokens only; initialization and reads are
   assert.equal(calls, 1);
   assert.deepEqual(result[0], result[1]);
   assert.deepEqual(source, before);
-  assert.equal(result[0].things[0].operational, false);
+  assert.equal(result[0].things[0].operational, true);
   assert.equal(result[0].things[0].physicalState, 'unknown');
 });
 
