@@ -1,3 +1,4 @@
+import { registrations } from './registration.js';
 import { claimController } from '../discovery/controllerOwnership.js';
 export { DuplicateControllerError } from '../discovery/controllerOwnership.js';
 import { updateAccessoryInformation } from './accessoryInformation.js';
@@ -19,6 +20,7 @@ interface TemperatureBinding {
 }
 
 export class ZoneTemperatureManager {
+  private stopped = false;
   private state: ControllerPollState = {
     lastAttemptFailed: false,
   };
@@ -49,7 +51,15 @@ export class ZoneTemperatureManager {
     private readonly linkTemperatures = false,
   ) {}
 
+  stop(): void {
+    this.stopped = true;
+    this.updateHandlers();
+  }
+
   update(state: ControllerPollState): void {
+    if (this.stopped) {
+      return;
+    }
     this.state = state;
 
     if (state.lastAttemptFailed || !state.data) {
@@ -105,7 +115,11 @@ export class ZoneTemperatureManager {
 
         const cachedAccessory = this.accessories.get(uuid);
         const controlId = this.api.hap.uuid.generate(JSON.stringify([device.identity, 'zone-switch']));
-        const control = this.accessories.get(controlId);
+        const registry = registrations(this.accessories);
+        if (registry.unavailable(uuid) || (this.linkTemperatures && registry.unavailable(controlId))) {
+          continue;
+        }
+        const control = registry.unavailable(controlId) ? undefined : this.accessories.get(controlId);
         const ownedControl = control?.context.advantageAirZoneSwitch === true ? control : undefined;
         // Controls are reconciled first. Never remove a separate sensor until its linked host is available.
         if (this.linkTemperatures && !ownedControl) {
@@ -128,10 +142,55 @@ export class ZoneTemperatureManager {
           existingBinding.present = true;
           continue;
         }
-        const accessory = this.linkTemperatures
-          ? ownedControl!
-          : cachedAccessory ?? new this.api.platformAccessory(`${device.name} Temperature`, uuid);
+        const prepare = (accessory: PlatformAccessory, current: () => boolean) => {
+          // This mutable address lets restored handlers follow addressing
+          // changes without changing the accessory's stable UUID.
+          const address = {
+            airconKey: device.airconKey,
+            zoneKey: device.zoneKey,
+            present: true,
+          };
 
+          const handler = new ZoneTemperatureAccessory(this.api, accessory, {
+            get airconKey() {
+              return address.airconKey;
+            },
+            get zoneKey() {
+              return address.zoneKey;
+            },
+            getState: () => address.present && !this.stopped && current()
+              ? this.state
+              : { ...this.state, data: undefined },
+          });
+
+          const metadataChanged = updateAccessoryInformation(this.api, accessory, state.data!.system.sysType);
+          const marker = this.linkTemperatures ? 'advantageAirLinkedTemperature' : 'advantageAirTemperature';
+          const needsMarker = accessory.context[marker] !== true;
+          accessory.context[marker] = true;
+
+          if (this.linkTemperatures) {
+            const service = zoneControlService(this.api, accessory, cachedZoneControlType(accessory), false);
+            service.setPrimaryService(true);
+            service.addLinkedService(accessory.getService(this.api.hap.Service.TemperatureSensor)!);
+            this.api.updatePlatformAccessories([accessory]);
+            if (cachedAccessory?.context.advantageAirTemperature === true) {
+              this.api.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [cachedAccessory]);
+              this.accessories.delete(uuid);
+            }
+          } else if (cachedAccessory && (needsMarker || metadataChanged)) {
+            this.api.updatePlatformAccessories([accessory]);
+          }
+          return Object.assign(address, { handler });
+        };
+
+        // Linked sensors share the control's ownership, without replacing its handler.
+        const binding = this.linkTemperatures
+          ? prepare(ownedControl!, () => this.accessories.get(controlId) === ownedControl && !registry.unavailable(controlId))
+          : registry.bind(this.api, uuid, `${device.name} Temperature`, 'Temperature', prepare)?.handler;
+        if (!binding) {
+          continue;
+        }
+        this.bindings.set(uuid, binding);
         if (!this.linkTemperatures && ownedControl?.context.advantageAirLinkedTemperature === true) {
           const sensor = ownedControl.getService(this.api.hap.Service.TemperatureSensor);
           if (sensor) {
@@ -143,64 +202,9 @@ export class ZoneTemperatureManager {
           delete ownedControl.context.advantageAirLinkedTemperature;
           this.api.updatePlatformAccessories([ownedControl]);
         }
-
-        // This mutable address lets restored handlers follow addressing
-        // changes without changing the accessory's stable UUID.
-        const address = {
-          airconKey: device.airconKey,
-          zoneKey: device.zoneKey,
-          present: true,
-        };
-
-        const handler = new ZoneTemperatureAccessory(this.api, accessory, {
-          get airconKey() {
-            return address.airconKey;
-          },
-          get zoneKey() {
-            return address.zoneKey;
-          },
-          getState: () => address.present
-            ? this.state
-            : { ...this.state, data: undefined },
-        });
-
-        const metadataChanged = updateAccessoryInformation(this.api, accessory, state.data.system.sysType);
-        const marker = this.linkTemperatures ? 'advantageAirLinkedTemperature' : 'advantageAirTemperature';
-        const needsMarker = accessory.context[marker] !== true;
-        accessory.context[marker] = true;
-
-        if (this.linkTemperatures) {
-          const service = zoneControlService(this.api, accessory, cachedZoneControlType(accessory), false);
-          service.setPrimaryService(true);
-          service.addLinkedService(accessory.getService(this.api.hap.Service.TemperatureSensor)!);
-          this.api.updatePlatformAccessories([accessory]);
-          if (cachedAccessory?.context.advantageAirTemperature === true) {
-            this.api.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [cachedAccessory]);
-            this.accessories.delete(uuid);
-          }
-        } else if (cachedAccessory && (needsMarker || metadataChanged)) {
-          this.api.updatePlatformAccessories([accessory]);
-        }
-
-        if (!this.linkTemperatures && !cachedAccessory) {
-          this.api.registerPlatformAccessories(
-            PLUGIN_NAME,
-            PLATFORM_NAME,
-            [accessory],
-          );
-
-          this.accessories.set(uuid, accessory);
-        }
-
-        // Keep the address object itself so later updates reach the getters.
-        const binding: TemperatureBinding = Object.assign(address, {
-          handler,
-        });
-
-        this.bindings.set(uuid, binding);
         if (!this.linkTemperatures && !cachedAccessory) {
           try {
-            this.onCreated?.(accessory.displayName);
+            this.onCreated?.(this.accessories.get(uuid)!.displayName);
           } catch {
             // A logging failure must not interrupt accessory discovery.
           }

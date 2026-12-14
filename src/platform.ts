@@ -1,3 +1,4 @@
+import { registrations } from './accessories/registration.js';
 import { RelayManager } from './accessories/relayManager.js';
 import { BlindManager } from './accessories/blindManager.js';
 import { claimController } from './discovery/controllerOwnership.js';
@@ -34,6 +35,7 @@ interface ConfiguredController {
   debug: boolean;
   poller: ControllerCoordinator;
   switchManager: ZoneSwitchManager;
+  temperatureManager: ZoneTemperatureManager;
   thermostatManager: ThermostatManager;
   modeFanManager: ModeFanManager;
   myZoneManager: MyZoneManager;
@@ -63,6 +65,7 @@ export class AdvantageAirPlatform implements DynamicPlatformPlugin {
     public readonly api: API,
   ) {
     this.homeNames = new HomeNames(message => this.log.warn(message));
+    registrations(this.accessories).report = message => this.log.error(message);
     this.configureControllers(this.config.devices);
 
     this.api.on('didFinishLaunching', () => {
@@ -84,6 +87,7 @@ export class AdvantageAirPlatform implements DynamicPlatformPlugin {
       for (const controller of this.controllers) {
         controller.poller.stop();
         controller.switchManager.stop();
+        controller.temperatureManager.stop();
         controller.thermostatManager.stop();
         controller.modeFanManager.stop();
         controller.myZoneManager.stop();
@@ -99,7 +103,9 @@ export class AdvantageAirPlatform implements DynamicPlatformPlugin {
 
   configureAccessory(accessory: PlatformAccessory): void {
     this.log.debug('Loading accessory from cache:', accessory.displayName);
-    this.accessories.set(accessory.UUID, accessory);
+    if (!registrations(this.accessories).restore(this.api, accessory)) {
+      return;
+    }
     ZoneTemperatureManager.prepareCachedAccessory(this.api, accessory);
     ZoneSwitchManager.prepareCachedAccessory(this.api, accessory);
     ThermostatManager.prepareCachedAccessory(this.api, accessory);
@@ -391,7 +397,7 @@ export class AdvantageAirPlatform implements DynamicPlatformPlugin {
 
         this.controllers.push({
           refreshAccessories: () => refreshAccessories(poller), name, debug, poller,
-          switchManager, thermostatManager, modeFanManager, percentageManager, myZoneManager, timerManager,
+          switchManager, temperatureManager, thermostatManager, modeFanManager, percentageManager, myZoneManager, timerManager,
           lightManager, garageDoorManager, blindManager, relayManager,
         });
       } catch (error) {

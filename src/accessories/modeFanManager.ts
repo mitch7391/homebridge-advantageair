@@ -1,3 +1,4 @@
+import { registrations } from './registration.js';
 import { airconAccessoryName, updateAccessoryName } from './accessoryName.js';
 import type { HomeNameResolver } from '../discovery/homeNames.js';
 import { updateAccessoryInformation } from './accessoryInformation.js';
@@ -7,7 +8,6 @@ import type { ControllerCoordinator } from '../api/controllerCoordinator.js';
 import { ModeFanCommandError } from '../api/modeFanCommand.js';
 import type { FanMode } from '../api/modeFanCommand.js';
 import { discoverDevices } from '../discovery/discoverDevices.js';
-import { PLATFORM_NAME, PLUGIN_NAME } from '../settings.js';
 import { ModeFanAccessory } from './modeFanAccessory.js';
 
 export class ModeFanManager {
@@ -87,35 +87,36 @@ export class ModeFanManager {
       }
       return;
     }
-    const accessory = cached ?? new this.api.platformAccessory(displayName, uuid);
-    const use = <T>(operation: () => T): T => {
-      if (this.stopped || !this.present.has(identity)) {
-        throw new ModeFanCommandError('The air conditioner is unavailable.');
+    const binding = registrations(this.accessories).bind(this.api, uuid, displayName, 'ModeFan', (accessory, current) => {
+      const use = <T>(operation: () => T): T => {
+        if (!current() || this.stopped || !this.present.has(identity)) {
+          throw new ModeFanCommandError('The air conditioner is unavailable.');
+        }
+        return operation();
+      };
+      const handler = new ModeFanAccessory(this.api, accessory, {
+        getOn: () => use(() => this.coordinator.readModeFan(identity, mode)),
+        setOn: on => use(() => this.coordinator.requestModeFan(identity, mode, on)),
+        getSpeed: () => use(() => this.coordinator.readFanSpeed(identity)),
+        setSpeed: percentage => use(() => this.coordinator.requestFanSpeed(identity, percentage)),
+        warn: this.warn,
+      });
+      const namesChanged = rename(accessory);
+      const metadataChanged = updateAccessoryInformation(this.api, accessory, sysType);
+      const needsMarker = accessory.context.advantageAirModeFan !== mode;
+      accessory.context.advantageAirModeFan = mode;
+      if (cached && (needsMarker || metadataChanged || namesChanged)) {
+        this.api.updatePlatformAccessories([accessory]);
       }
-      return operation();
-    };
-    const handler = new ModeFanAccessory(this.api, accessory, {
-      getOn: () => use(() => this.coordinator.readModeFan(identity, mode)),
-      setOn: on => use(() => this.coordinator.requestModeFan(identity, mode, on)),
-      getSpeed: () => use(() => this.coordinator.readFanSpeed(identity)),
-      setSpeed: percentage => use(() => this.coordinator.requestFanSpeed(identity, percentage)),
-      warn: this.warn,
+      return handler;
     });
-    const namesChanged = rename(accessory);
-    const metadataChanged = updateAccessoryInformation(this.api, accessory, sysType);
-    const needsMarker = accessory.context.advantageAirModeFan !== mode;
-    accessory.context.advantageAirModeFan = mode;
-    if (cached && (needsMarker || metadataChanged || namesChanged)) {
-      this.api.updatePlatformAccessories([accessory]);
+    if (!binding) {
+      return;
     }
-    if (!cached) {
-      this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
-      this.accessories.set(uuid, accessory);
-    }
-    this.handlers.set(uuid, handler);
+    this.handlers.set(uuid, binding.handler);
     if (!cached) {
       try {
-        this.onCreated(accessory.displayName);
+        this.onCreated(binding.accessory.displayName);
       } catch {
         // A logging failure must not interrupt accessory discovery.
       }

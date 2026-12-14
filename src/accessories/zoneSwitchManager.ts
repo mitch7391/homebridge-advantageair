@@ -1,3 +1,4 @@
+import { registrations } from './registration.js';
 import { updateAccessoryInformation } from './accessoryInformation.js';
 import type { API, PlatformAccessory } from 'homebridge';
 
@@ -5,7 +6,6 @@ import type { ControllerPollState } from '../api/controllerPoller.js';
 import type { ControllerCoordinator } from '../api/controllerCoordinator.js';
 import { ZoneCommandError } from '../api/zoneCommand.js';
 import { discoverDevices } from '../discovery/discoverDevices.js';
-import { PLATFORM_NAME, PLUGIN_NAME } from '../settings.js';
 import { ZoneSwitchAccessory } from './zoneSwitchAccessory.js';
 import { DuplicateControllerError } from './zoneTemperatureManager.js';
 import { cachedZoneControlType, type ZoneControlType } from './zoneLayout.js';
@@ -92,7 +92,8 @@ export class ZoneSwitchManager {
           continue;
         }
         const percentageId = this.api.hap.uuid.generate(JSON.stringify([device.identity, 'zone-percentage']));
-        if (!cached && this.accessories.get(percentageId)?.context.advantageAirPercentageZone === true) {
+        if (!cached && (registrations(this.accessories).unavailable(percentageId)
+          || this.accessories.get(percentageId)?.context.advantageAirPercentageZone === true)) {
           // Retain an existing layout rather than creating a second zone control.
           continue;
         }
@@ -102,28 +103,40 @@ export class ZoneSwitchManager {
           && (typeof zone.type !== 'number' || !Number.isInteger(zone.type) || zone.type <= 0)) {
           continue;
         }
-        const accessory = cached ?? new this.api.platformAccessory(`${device.name} Zone`, uuid);
-        const handler = new ZoneSwitchAccessory(this.api, accessory, {
-          getOn: () => this.read(device.identity),
-          setOn: on => this.coordinator.requestZone(device.identity, on),
-          warn: this.warn,
-        }, this.controlType);
-        const metadataChanged = updateAccessoryInformation(this.api, accessory, data.system.sysType);
-        const needsMarker = accessory.context.advantageAirZoneSwitch !== true;
-        const layoutChanged = cachedZoneControlType(accessory) !== this.controlType;
-        accessory.context.advantageAirZoneSwitch = true;
-        accessory.context.advantageAirZoneControlType = this.controlType;
-        if (cached && (needsMarker || metadataChanged || layoutChanged)) {
-          this.api.updatePlatformAccessories([accessory]);
+        const binding = registrations(this.accessories).bind(this.api, uuid, `${device.name} Zone`, 'ZoneSwitch', (accessory, current) => {
+          const check = () => {
+            if (this.stopped || !current()) {
+              throw new ZoneCommandError('Zone unavailable.');
+            }
+          };
+          const handler = new ZoneSwitchAccessory(this.api, accessory, {
+            getOn: () => {
+              check();
+              return this.read(device.identity);
+            },
+            setOn: on => {
+              check();
+              this.coordinator.requestZone(device.identity, on);
+            },
+            warn: this.warn,
+          }, this.controlType);
+          const metadataChanged = updateAccessoryInformation(this.api, accessory, data.system.sysType);
+          const needsMarker = accessory.context.advantageAirZoneSwitch !== true;
+          const layoutChanged = cachedZoneControlType(accessory) !== this.controlType;
+          accessory.context.advantageAirZoneSwitch = true;
+          accessory.context.advantageAirZoneControlType = this.controlType;
+          if (cached && (needsMarker || metadataChanged || layoutChanged)) {
+            this.api.updatePlatformAccessories([accessory]);
+          }
+          return handler;
+        });
+        if (!binding) {
+          continue;
         }
-        if (!cached) {
-          this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
-          this.accessories.set(uuid, accessory);
-        }
-        this.handlers.set(device.identity, handler);
+        this.handlers.set(device.identity, binding.handler);
         if (!cached) {
           try {
-            this.onCreated?.(accessory.displayName);
+            this.onCreated?.(binding.accessory.displayName);
           } catch {
             // A logging failure must not interrupt accessory discovery.
           }

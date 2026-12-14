@@ -1,3 +1,4 @@
+import { registrations } from './registration.js';
 import { configureThings } from '../discovery/configureThings.js';
 import { eligibleThingLight } from '../api/thingLightCommand.js';
 import type { API, PlatformAccessory } from 'homebridge';
@@ -62,6 +63,9 @@ export class LightManager {
         for (const id of this.exclusions) {
           const identity = JSON.stringify(['AdvantageAir', mid.trim(), 'light', id]);
           const uuid = this.api.hap.uuid.generate(identity);
+          if (registrations(this.accessories).unavailable(uuid)) {
+            continue;
+          }
           const cached = this.accessories.get(uuid);
           if (cached?.context.advantageAirLight === true && cached.context.advantageAirBlind !== true) {
             this.api.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [cached]);
@@ -78,6 +82,9 @@ export class LightManager {
           continue;
         }
         const uuid = this.api.hap.uuid.generate(thing.identity);
+        if (registrations(this.accessories).unavailable(uuid)) {
+          continue;
+        }
         const cached = this.accessories.get(uuid);
         if (cached && canExcludeThing(this.api, state, projection, thing, cached, 'light')) {
           this.api.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [cached]);
@@ -95,6 +102,9 @@ export class LightManager {
       }
       for (const light of observations) {
         const uuid = this.api.hap.uuid.generate(light.identity);
+        if (registrations(this.accessories).unavailable(uuid)) {
+          continue;
+        }
         const cached = this.accessories.get(uuid);
         if (!light.thing && this.exclusions.has(light.id)) {
           if (cached?.context.advantageAirLight === true && cached.context.advantageAirBlind !== true) {
@@ -110,53 +120,57 @@ export class LightManager {
           warning('Incompatible cached accessory retained unavailable.');
           continue;
         }
-        const accessory = cached ?? new this.api.platformAccessory(light.name, uuid);
-        const prior = accessory.context.lightDimmer;
+        const prior = cached?.context.lightDimmer;
         if ((prior === true && light.capability === 'relay') || (prior === false && light.capability === 'dimmer')) {
           warning(`Light ${light.id} capability conflicts with its established capability; accessory retained unavailable.`);
           continue;
         }
         const dimmer = prior === true || light.capability === 'dimmer';
-        this.present.add(light.identity);
-        let changed = updateAccessoryInformation(this.api, accessory, state.data.system.sysType);
-        const marker = light.thing ? 'advantageAirThingLight' : 'advantageAirLight';
-        if (accessory.context[marker] !== true) {
-          accessory.context[marker] = true;
-          // Unknown evidence must not permanently prevent later positive dimmer discovery.
-          accessory.context.lightDimmer = light.capability === 'unknown' ? undefined : dimmer;
-          changed = true;
-        } else if (prior === undefined && light.capability !== 'unknown') {
-          accessory.context.lightDimmer = dimmer;
-          changed = true;
-        }
-        if (!this.handlers.has(light.identity) || (prior === undefined && dimmer)) {
-          const use = () => {
-            if (this.stopped || !this.present.has(light.identity) || (light.thing && (this.accessories.get(uuid) !== accessory
-              || !ownsThingFamily(this.api, accessory, 'light')))) {
-              throw new LightCommandError('Light unavailable.');
-            }
-          };
-          this.handlers.set(light.identity, new LightAccessory(this.api, accessory, dimmer, {
-            read: field => {
-              use(); return light.thing ? this.coordinator.readThingLight!(light.identity, field) : this.coordinator.readLight(light.identity, field);
-            },
-            write: (field, value) => {
-              use();
-              if (light.thing) {
-                this.coordinator.requestThingLight!(light.identity, field, value);
-              } else {
-                this.coordinator.requestLight(light.identity, field, value);
+        const family = light.thing ? 'ThingLight' : 'Light';
+        const binding = registrations(this.accessories).bind(this.api, uuid, light.name, family, (accessory, current) => {
+          let changed = updateAccessoryInformation(this.api, accessory, state.data!.system.sysType);
+          const marker = light.thing ? 'advantageAirThingLight' : 'advantageAirLight';
+          if (accessory.context[marker] !== true) {
+            accessory.context[marker] = true;
+            // Unknown evidence must not permanently prevent later positive dimmer discovery.
+            accessory.context.lightDimmer = light.capability === 'unknown' ? undefined : dimmer;
+            changed = true;
+          } else if (prior === undefined && light.capability !== 'unknown') {
+            accessory.context.lightDimmer = dimmer;
+            changed = true;
+          }
+          let handler = this.handlers.get(light.identity);
+          if (!handler || (prior === undefined && dimmer)) {
+            const use = () => {
+              if (this.stopped || !this.present.has(light.identity) || !current()
+                || (light.thing && !ownsThingFamily(this.api, accessory, 'light'))) {
+                throw new LightCommandError('Light unavailable.');
               }
-            },
-          }));
-        }
-        changed = updateAccessoryName(this.api, accessory, light.name,
-          [[accessory.getService(this.api.hap.Service.Lightbulb), light.name]]) || changed;
-        if (!cached) {
-          this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
-          this.accessories.set(uuid, accessory);
-        } else if (changed) {
-          this.api.updatePlatformAccessories([accessory]);
+            };
+            handler = new LightAccessory(this.api, accessory, dimmer, {
+              read: field => {
+                use(); return light.thing ? this.coordinator.readThingLight!(light.identity, field) : this.coordinator.readLight(light.identity, field);
+              },
+              write: (field, value) => {
+                use();
+                if (light.thing) {
+                  this.coordinator.requestThingLight!(light.identity, field, value);
+                } else {
+                  this.coordinator.requestLight(light.identity, field, value);
+                }
+              },
+            });
+          }
+          changed = updateAccessoryName(this.api, accessory, light.name,
+            [[accessory.getService(this.api.hap.Service.Lightbulb), light.name]]) || changed;
+          if (cached && changed) {
+            this.api.updatePlatformAccessories([accessory]);
+          }
+          return handler;
+        });
+        if (binding) {
+          this.handlers.set(light.identity, binding.handler);
+          this.present.add(light.identity);
         }
       }
     }

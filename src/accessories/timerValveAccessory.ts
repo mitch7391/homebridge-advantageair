@@ -5,6 +5,7 @@ import { ZoneCommandError } from '../api/zoneCommand.js';
 export interface TimerValveOptions {
   read: () => { active: boolean; inUse: boolean; remaining: number };
   request: (active: boolean, seconds: number, replace?: boolean) => void;
+  current?: () => boolean;
   persist: () => void;
   warn: (message: string) => void;
 }
@@ -36,7 +37,12 @@ export class TimerValveAccessory {
       [active, () => options.read().active ? 1 : 0],
       [inUse, () => options.read().inUse ? 1 : 0],
       [remaining, () => options.read().remaining],
-      [duration, () => selected],
+      [duration, () => {
+        if (options.current && !options.current()) {
+          throw this.unavailable();
+        }
+        return selected;
+      }],
     ];
     for (const [characteristic, read] of this.readings) {
       characteristic.onGet(() => {

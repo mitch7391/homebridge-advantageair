@@ -1,3 +1,4 @@
+import { registrations } from './registration.js';
 import { canExcludeThing, ownsThingFamily, quarantineThing } from './thingExclusion.js';
 import { validateSystemData } from '../api/systemData.js';
 import type { API, PlatformAccessory } from 'homebridge';
@@ -49,6 +50,9 @@ export class BlindManager {
     const policy = { blinds: true, overrides: this.overrides, qualifies: () => false };
     for (const thing of projection.things) {
       const uuid = this.api.hap.uuid.generate(thing.identity);
+      if (registrations(this.accessories).unavailable(uuid)) {
+        continue;
+      }
       const cached = this.accessories.get(uuid);
       if (thing.status === 'excluded') {
         if (cached && canExcludeThing(this.api, state, projection, thing, cached, 'blind')) {
@@ -67,36 +71,39 @@ export class BlindManager {
         continue;
       }
       const name = thing.observation?.name ?? 'Thing ' + thing.id;
-      const accessory = cached ?? new this.api.platformAccessory(name, uuid);
-      this.present.add(thing.identity);
-      let changed = updateAccessoryInformation(this.api, accessory, state.data!.system.sysType);
-      if (accessory.context.advantageAirBlind !== true) {
-        accessory.context.advantageAirBlind = true;
-        changed = true;
-      }
-      if (!this.handlers.has(thing.identity)) {
-        const use = () => {
-          if (this.stopped || !this.present.has(thing.identity) || this.accessories.get(uuid) !== accessory
-            || !ownsThingFamily(this.api, accessory, 'blind')) {
-            throw new ThingCommandError('Thing unavailable.');
-          }
-        };
-        this.handlers.set(thing.identity, new BlindAccessory(this.api, accessory, {
-          read: target => {
-            use(); return this.coordinator.readThingBlind(thing.identity, target);
-          },
-          write: open => {
-            use(); this.coordinator.requestThingBlind(thing.identity, open);
-          },
-        }));
-      }
-      changed = updateAccessoryName(this.api, accessory, name,
-        [[accessory.getService(this.api.hap.Service.WindowCovering), name]]) || changed;
-      if (!cached) {
-        this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
-        this.accessories.set(uuid, accessory);
-      } else if (changed) {
-        this.api.updatePlatformAccessories([accessory]);
+      const binding = registrations(this.accessories).bind(this.api, uuid, name, 'Blind', (accessory, current) => {
+        let changed = updateAccessoryInformation(this.api, accessory, state.data!.system.sysType);
+        if (accessory.context.advantageAirBlind !== true) {
+          accessory.context.advantageAirBlind = true;
+          changed = true;
+        }
+        let handler = this.handlers.get(thing.identity);
+        if (!handler) {
+          const use = () => {
+            if (this.stopped || !this.present.has(thing.identity) || !current()
+              || !ownsThingFamily(this.api, accessory, 'blind')) {
+              throw new ThingCommandError('Thing unavailable.');
+            }
+          };
+          handler = new BlindAccessory(this.api, accessory, {
+            read: target => {
+              use(); return this.coordinator.readThingBlind(thing.identity, target);
+            },
+            write: open => {
+              use(); this.coordinator.requestThingBlind(thing.identity, open);
+            },
+          });
+        }
+        changed = updateAccessoryName(this.api, accessory, name,
+          [[accessory.getService(this.api.hap.Service.WindowCovering), name]]) || changed;
+        if (cached && changed) {
+          this.api.updatePlatformAccessories([accessory]);
+        }
+        return handler;
+      });
+      if (binding) {
+        this.present.add(thing.identity);
+        this.handlers.set(thing.identity, binding.handler);
       }
     }
     for (const handler of this.handlers.values()) {

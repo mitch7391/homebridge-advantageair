@@ -1,3 +1,4 @@
+import { registrations } from './registration.js';
 import { airconAccessoryName, updateAccessoryName } from './accessoryName.js';
 import type { HomeNameResolver } from '../discovery/homeNames.js';
 import { updateAccessoryInformation } from './accessoryInformation.js';
@@ -6,7 +7,6 @@ import type { ControllerCoordinator } from '../api/controllerCoordinator.js';
 import type { ControllerPollState } from '../api/controllerPoller.js';
 import { MyZoneCommandError, planMyZoneSelection } from '../api/myZoneCommand.js';
 import { discoverDevices } from '../discovery/discoverDevices.js';
-import { PLATFORM_NAME, PLUGIN_NAME } from '../settings.js';
 import { MyZoneAccessory } from './myZoneAccessory.js';
 import { DuplicateControllerError } from './zoneTemperatureManager.js';
 
@@ -76,40 +76,44 @@ export class MyZoneManager {
         if (name === undefined) {
           continue;
         }
-        const accessory = cached ?? new this.api.platformAccessory(name, uuid);
-        const namesChanged = (!this.resolveHomeName || this.resolveHomeName(aircon.identity) !== undefined)
-          && updateAccessoryName(this.api, accessory, name, []);
-        let handler = this.handlers.get(uuid);
-        let changed = updateAccessoryInformation(this.api, accessory, state.data.system.sysType) || namesChanged;
-        if (!handler) {
-          const use = <T>(identity: string, operation: () => T): T => {
-            if (this.stopped || !this.eligible.has(identity)) {
-              throw new MyZoneCommandError('This MyZone reference zone is unavailable.');
-            }
-            return operation();
-          };
-          handler = new MyZoneAccessory(this.api, accessory, {
-            getOn: identity => use(identity, () => this.coordinator.readMyZoneSelection(aircon.identity) === identity),
-            select: identity => use(identity, () => this.coordinator.requestMyZoneSelection(aircon.identity, identity)),
-            warn: this.warn,
-          });
-          changed = accessory.context.advantageAirMyZone !== true || changed;
-          accessory.context.advantageAirMyZone = true;
-          this.handlers.set(uuid, handler);
+        const binding = registrations(this.accessories).bind(this.api, uuid, name, 'MyZone', (accessory, current) => {
+          const namesChanged = (!this.resolveHomeName || this.resolveHomeName(aircon.identity) !== undefined)
+            && updateAccessoryName(this.api, accessory, name, []);
+          let handler = this.handlers.get(uuid);
+          let changed = updateAccessoryInformation(this.api, accessory, state.data!.system.sysType) || namesChanged;
+          if (!handler) {
+            const use = <T>(identity: string, operation: () => T): T => {
+              if (!current() || this.stopped || !this.eligible.has(identity)) {
+                throw new MyZoneCommandError('This MyZone reference zone is unavailable.');
+              }
+              return operation();
+            };
+            handler = new MyZoneAccessory(this.api, accessory, {
+              getOn: identity => use(identity, () => this.coordinator.readMyZoneSelection(aircon.identity) === identity),
+              select: identity => use(identity, () => this.coordinator.requestMyZoneSelection(aircon.identity, identity)),
+              warn: this.warn,
+            });
+            changed = accessory.context.advantageAirMyZone !== true || changed;
+            accessory.context.advantageAirMyZone = true;
+          }
+          for (const zone of zones) {
+            changed = handler.addZone(zone.identity, zone.name) || changed;
+          }
+          if (cached && changed) {
+            this.api.updatePlatformAccessories([accessory]);
+          }
+          return handler;
+        });
+        if (!binding) {
+          continue;
         }
-        for (const zone of zones) {
-          changed = handler.addZone(zone.identity, zone.name) || changed;
-        }
+        this.handlers.set(uuid, binding.handler);
         if (!cached) {
-          this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
-          this.accessories.set(uuid, accessory);
           try {
-            this.onCreated(accessory.displayName);
+            this.onCreated(binding.accessory.displayName);
           } catch {
             // A logging failure must not interrupt accessory discovery.
           }
-        } else if (changed) {
-          this.api.updatePlatformAccessories([accessory]);
         }
       }
       this.eligible = eligible;

@@ -1,3 +1,4 @@
+import { registrations } from './registration.js';
 import { canExcludeThing, ownsThingFamily, quarantineThing } from './thingExclusion.js';
 import { validateSystemData } from '../api/systemData.js';
 import type { API, PlatformAccessory } from 'homebridge';
@@ -21,7 +22,7 @@ export class RelayManager {
   /** The platform policy calls this without recursion into the coordinator or any controller write. */
   qualifies(identity: string): boolean {
     const accessory = this.owned.get(identity);
-    if (this.stopped || !this.present.has(identity) || !accessory
+    if (this.stopped || !this.present.has(identity) || !accessory || registrations(this.accessories).unavailable(accessory.UUID)
       || this.accessories.get(this.api.hap.uuid.generate(identity)) !== accessory || !ownsThingFamily(this.api, accessory, 'relay')) {
       return false;
     }
@@ -66,6 +67,9 @@ export class RelayManager {
     const projection = configureThings(state, this.overrides());
     for (const thing of projection.things) {
       const uuid = this.api.hap.uuid.generate(thing.identity);
+      if (registrations(this.accessories).unavailable(uuid)) {
+        continue;
+      }
       const cached = this.accessories.get(uuid);
       if (thing.status === 'excluded') {
         if (cached && canExcludeThing(this.api, state, projection, thing, cached, 'relay')) {
@@ -88,37 +92,40 @@ export class RelayManager {
         continue;
       }
       const name = thing.observation?.name ?? 'Thing ' + thing.id;
-      const accessory = cached ?? new this.api.platformAccessory(name, uuid);
-      this.present.add(thing.identity);
-      this.owned.set(thing.identity, accessory);
-      let changed = updateAccessoryInformation(this.api, accessory, state.data!.system.sysType);
-      if (accessory.context.advantageAirRelay !== true) {
-        accessory.context.advantageAirRelay = true;
-        changed = true;
-      }
-      if (!this.handlers.has(thing.identity)) {
-        const use = () => {
-          if (this.stopped || !this.present.has(thing.identity) || this.accessories.get(uuid) !== accessory
-            || !ownsThingFamily(this.api, accessory, 'relay')) {
-            throw new ThingCommandError('Thing unavailable.');
-          }
-        };
-        this.handlers.set(thing.identity, new RelayAccessory(this.api, accessory, {
-          read: () => {
-            use(); return this.coordinator.readThingRelay(thing.identity, true);
-          },
-          write: open => {
-            use(); this.coordinator.requestThingRelay(thing.identity, open);
-          },
-        }));
-      }
-      changed = updateAccessoryName(this.api, accessory, name,
-        [[accessory.getService(this.api.hap.Service.Switch), name]]) || changed;
-      if (!cached) {
-        this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
-        this.accessories.set(uuid, accessory);
-      } else if (changed) {
-        this.api.updatePlatformAccessories([accessory]);
+      const binding = registrations(this.accessories).bind(this.api, uuid, name, 'Relay', (accessory, current) => {
+        let changed = updateAccessoryInformation(this.api, accessory, state.data!.system.sysType);
+        if (accessory.context.advantageAirRelay !== true) {
+          accessory.context.advantageAirRelay = true;
+          changed = true;
+        }
+        let handler = this.handlers.get(thing.identity);
+        if (!handler) {
+          const use = () => {
+            if (this.stopped || !this.present.has(thing.identity) || !current()
+              || !ownsThingFamily(this.api, accessory, 'relay')) {
+              throw new ThingCommandError('Thing unavailable.');
+            }
+          };
+          handler = new RelayAccessory(this.api, accessory, {
+            read: () => {
+              use(); return this.coordinator.readThingRelay(thing.identity, true);
+            },
+            write: open => {
+              use(); this.coordinator.requestThingRelay(thing.identity, open);
+            },
+          });
+        }
+        changed = updateAccessoryName(this.api, accessory, name,
+          [[accessory.getService(this.api.hap.Service.Switch), name]]) || changed;
+        if (cached && changed) {
+          this.api.updatePlatformAccessories([accessory]);
+        }
+        return handler;
+      });
+      if (binding) {
+        this.present.add(thing.identity);
+        this.owned.set(thing.identity, binding.accessory);
+        this.handlers.set(thing.identity, binding.handler);
       }
     }
     for (const handler of this.handlers.values()) {
