@@ -1,3 +1,15 @@
+# Maintainer simulator lab (Windows 11)
+
+**Developer/test tooling only.** This is not a plugin setting, production runtime
+feature, installer or Windows service. Do not point it at a real controller or
+production Homebridge storage. Node 24 and this checkout's installed dependencies
+and compiled `dist` are required. No new dependencies are introduced.
+
+The standalone build uses the `homebridge-advantageair` plugin allowlist.
+Existing persistent lab installations must follow
+[the offline cache/allowlist transition](native-package-transition.md) first.
+Do not delete their storage or generate a new bridge identity just for this rename.
+
 ## Final Things configuration presentation (Increment 3C.4)
 
 Automatically discovered DIP 4/5 lights require no routine configuration cards.
@@ -17,29 +29,15 @@ Recognised lighting Things with invalid or unavailable controller values receive
 a diagnostic warning without additional configuration cards. This uses the saved
 backend operational verdict and does not alter runtime qualification.
 
-Physical Things-lighting and integrated Homebridge 1.x Things qualification remain
-outstanding. Other accent themes and separate keyboard focus visibility have not
-been independently commissioned.
-
-# Maintainer simulator lab (Windows 11)
-
-**Developer/test tooling only.** This is not a plugin setting, production runtime
-feature, installer or Windows service. Do not point it at a real controller or
-production Homebridge storage. Node 24 and this checkout's installed dependencies
-and compiled `dist` are required. No new dependencies are introduced.
-
-The standalone build uses the `homebridge-advantageair` plugin allowlist.
-Existing persistent lab installations must follow
-[the offline cache/allowlist transition](native-package-transition.md) first.
-Do not delete their storage or generate a new bridge identity just for this rename.
+Physical Things lighting remains unverified. The UI session did not cover every accent theme or separate keyboard focus visibility. The disposable discovery mapping used for lab checks is excluded from the shipped plugin.
 
 ## Everyday commands
 
 Open PowerShell in your Windows lab checkout. The following is an example
-location; use the checkout containing the reviewed MyPlace-lights build:
+location; use the checkout containing the reviewed native v4 build:
 
 ```powershell
-Set-Location (Join-Path $env:USERPROFILE "GitHub\homebridge-cmd4-AdvantageAir")
+Set-Location (Join-Path $env:USERPROFILE "GitHub\homebridge-advantageair")
 ```
 
 | Operation | Windows command | npm equivalent |
@@ -74,7 +72,7 @@ finish later. The manager does not kill that worker or another process on timeou
 ## Components and data flow
 
 Apple Home → isolated Homebridge/HAP → v4 accessory/coordinator → HTTP
-`/setAircon` or `/setLight` → existing AirConServer simulator → `/getSystemData` → confirmation.
+`/setAircon`, `/setLight`, `/setThing` or `/setThings` → existing AirConServer simulator → `/getSystemData` → confirmation.
 
 - `dev/lab/AirConServer.cjs`: copy of the existing v3 simulator, with v4 JSON
   parsing, local dependency resolution, loopback-only binding and an exported
@@ -110,8 +108,8 @@ Preserve the runtime directory already used by an existing paired lab bridge;
 do not move or regenerate its files. The runtime contains:
 
 - `storage/config.json`: isolated Homebridge configuration.
-- `storage/persist/`: existing Apple Home pairing and identifiers — preserve it.
-- `storage/accessories/`: existing accessory cache — preserve it.
+- `storage/persist/`: existing Apple Home pairing and identifiers - preserve it.
+- `storage/accessories/`: existing accessory cache - preserve it.
 - `simulator.log`, `simulator-error.log`: appended simulator output/errors.
 - `homebridge.log`, `homebridge-error.log`: appended managed Homebridge output/errors.
 - `*-control.json`: private management token/PID records; not HomeKit pairing data.
@@ -197,7 +195,7 @@ can still prevent execution; stop if blocked rather than changing policy globall
 ## MyPlace Extras-only profile
 
 Run in the **Windows terminal, from the lab checkout** (with its existing compiled
-MyPlace-lights build and dependencies):
+native v4 build and dependencies):
 
 ```powershell
 .\lab.cmd stop --profile percentage
@@ -205,12 +203,22 @@ if ($LASTEXITCODE -ne 0) { throw 'Stop failed; inspect the output.' }
 .\lab.cmd start --profile myplace-extras
 ```
 
-This uses the same simulator, historical `/setLight` endpoint, normal polling,
-and managed Homebridge workers. The fixture has `aircons: {}`, two relay lights
-(Porch Light, Utility Light), and two dimmers (Living Light, Bedroom Light).
-The twelve-accessory inventory includes Garden Light (DIP 4) and Patio Dimmer (DIP 5).
-It also contains Garage Door (DIP 3, initially Closed) and Driveway Gate (DIP 10, initially Open), with independent IDs garage1 and gate1. No type overrides are required. It is a synthetic standalone topology assembled
-from the existing sanitised light patterns, not a real standalone capture.
+The synthetic `myplace-extras` profile uses controller MID `lab-myplace-extras` and explicit `aircons: {}`. With no saved exclusions a fresh simulator exposes these twelve accessories through the managed bridge. A Homebridge-only restart preserves the running simulator’s values.
+
+| Accessory | ID | Capability | Initial state |
+| --- | --- | --- | --- |
+| Porch Light | relay1 | Ordinary binary | Off |
+| Utility Light | relay2 | Ordinary binary | Off |
+| Living Light | dimmer1 | Ordinary dimmer | Off, 50% |
+| Bedroom Light | dimmer2 | Ordinary dimmer | Off, 75% |
+| Garage Door | garage1 | DIP 3 | Closed |
+| Driveway Gate | gate1 | DIP 10 | Open |
+| Garden Light | thingLight | DIP 4 | Off |
+| Patio Dimmer | thingDimmer | DIP 5 | On, 40% |
+| Bedroom Blind | blind1 | DIP 1 | Closed |
+| Living Room Blind | blind2 | DIP 2 | Open |
+| General Relay 1 | thingRelay1 | DIP 8 | Off |
+| General Relay 2 | thingRelay2 | DIP 8 | On |
 
 The profile creates `myplace-extras/storage` beneath the existing lab runtime
 on first start. It copies only the lab bridge's network settings/PIN into a new
@@ -233,7 +241,6 @@ The profiles share the established lab ports and cannot run simultaneously.
 Stop the active profile before starting another. A Homebridge-only restart
 preserves simulator state; a fresh simulator start reloads the selected fixture.
 Without `--profile`, the existing percentage/MyZone workflow is unchanged.
-
 
 ## Garage/gate acceptance (not yet physically beta validated)
 
@@ -261,7 +268,6 @@ fixture and the Extras myLights/myThings collections through the same fixture lo
 after the documented queue reset. Keep the chosen system MID stable and scoped overrides
 consistent. Do not replace the established fixtures or paired storage during acceptance.
 No simulator process was launched for implementation. Functional commissioning is separate.
-
 
 ## Things lighting (Increment 3C, simulator commissioning accepted)
 
@@ -292,12 +298,11 @@ After separate functional-lab approval:
    physical address for simulator acceptance. Do not reset existing paired storage.
 
 Cross-collection collisions in tests are defensive synthetic scenarios, not proof
-of dual physical representation. Keep the compatibility harness Things-free with
-12 native / 13 total HAP accessories. Integrated Homebridge 1.x Things coverage and
-physical DIP 4/5 endpoint/readback verification remain later qualification gates.
+of dual physical representation. The historical compatibility job retains its original Things-free fixture. Separate combined tests now cover Things on both Homebridge generations. Physical DIP 4/5 behaviour remains unverified.
 
+<a id="blind-commissioning-preparation-not-yet-commissioned"></a>
 
-### Blind commissioning preparation (not yet commissioned)
+### Blind simulator commissioning
 
 The ten-accessory Blinds baseline retained its controller MID and zero-aircon topology.
 It contained four ordinary lights, two Things lights, garage and gate, plus Bedroom
@@ -313,12 +318,7 @@ a physical controller address. Repeated blind2 endpoint requests are traced
 individually and do not simulate Stop or mechanical motion. The simulator receives
 raw endpoints; inversion belongs only to the plugin.
 
-Later acceptance: verify discovery and native presentation; open/closed targets;
-intermediate target rejection; inversion; exclusion/re-enable; external endpoint
-readback; DIP 2 repeats; restart/cache identity; outage/recovery; mixed HVAC,
-ordinary lighting, Things lighting and garage/gate operation; and the configuration
-UI in light and dark themes. Current automated simulator checks are not interactive
-Apple Home commissioning or evidence of physical firmware behaviour.
+The owner commissioned the ten-accessory simulator profile before the relay extension. For repeat checks compare discovery, Open/Close, inversion, exclusion, re-enable, external readback, repeated DIP 2 requests and restored identities. Automated endpoint rejection and recovery checks do not establish physical movement or firmware behaviour.
 
 ### General relay coverage (3E.3)
 
@@ -334,7 +334,7 @@ route can supply a synthetic external change. Read back through `/getSystemData`
 Multi-record requests fail without mutation. Singular `/setThing` is for garage
 and gate only. Inversion belongs to the plugin.
 
-Automated loopback tests exercise the native Switch path, serialized writes,
+Automated loopback tests exercise the native Switch path, serialised writes,
 readback, inversion, external updates and Disable/re-enable with the original UUID.
 The managed-worker check requires a built checkout and unused lab ports. These
 tests do not establish physical feedback, electrical behaviour or release readiness.
@@ -362,3 +362,9 @@ The mixed-family check was exploratory. All six prescribed commands reached
 the simulator. Additional deliberate operations invalidated the final 10/12
 comparison. The 12 active accessories shared a cache with ten historical HVAC
 entries. Physical relay and blind behaviour remains unverified.
+
+## Combined qualification
+
+The later combined fixture actually presented HVAC and MyPlace together. Increments 4C, 4D and 4D.1 used two controllers, 22 accessories, 26 functional services and three links. MyZone opened the zone, selected the reference and set its target before queued local Things work proceeded. The other controller progressed independently. The tests also covered communication loss, cancellation without replay, fresh operation, exclusion, inversion, registration containment and cache restoration. These checks do not change the earlier exploratory result.
+
+The Node 26 installed-host campaign used loopback HAP and synthetic controllers on Homebridge 2.4.0 and 2.5.1. It did not migrate a real Apple Home pairing. Physical MyPlace and final release qualification remain separate. See [Things discovery](myplace-things-discovery.md).

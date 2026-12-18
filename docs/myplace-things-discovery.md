@@ -1,3 +1,197 @@
+# MyPlace Things discovery and control
+
+## Discovery and validation
+
+The Settings UI and runtime share the same capability rules. The pure `discoverThings` and `observeThings` projections perform no HTTP requests, commands, registration or configuration writes. The controller must have a valid identity before the plugin can classify missing data. A standalone system can report `aircons: {}` if consistent with its metadata. An omitted air conditioning collection fails validation.
+
+Only numeric `channelDipState` selects a supported capability. Names, button labels and numeric strings cannot select services. The physical subtype remains undetermined.
+
+| DIP | Capability | Service | Write endpoint | Raw values |
+| --- | --- | --- | --- | --- |
+| 1, 2 | Blind | WindowCovering | `/setThings` | 0 or 100 |
+| 3, 10 | Garage door or gate | GarageDoorOpener | `/setThing` | 0 or 100 |
+| 4 | Binary Things light | Lightbulb | `/setThings` | 0 or 100 |
+| 5 | Dimmable Things light | Lightbulb | `/setThings` | Integer 0-100 |
+| 8 | General-purpose relay | Switch | `/setThings` | 0 or 100 |
+| Other/malformed | Unknown | Not exposed | None | None |
+
+A valid, complete collection is `present`, even when explicitly empty. Rejected or duplicate records make it `partial`, even if all records fail. Valid peers remain visible. A missing collection on an identified controller is `absent`, an invalid shape is `malformed`, and a failed observation or invalid identity is `unavailable`. None of these conditions alone permits removal.
+
+## Identity and malformed data
+
+Identity is a controller-scoped tuple using `system.mid` and the Thing's string
+ID, independent of its display name. Discovery itself generates no HomeKit UUID. IDs must be
+1–64 ASCII letters/digits/underscore/hyphen and match the collection key; this
+conservative boundary mirrors native light IDs and may exclude undocumented IDs.
+All occurrences of a repeated ID are quarantined, even if one has a mismatched
+key. Other malformed entries are skipped individually. Duplicate names are fine.
+Output is sorted by ID and detached/frozen; callers cannot mutate the snapshot.
+
+Only bounded primitive values for `channelDipState`, `buttonType`, `dimPercent`
+and `value` are retained as reported data, with no physical-state interpretation.
+Malformed optional fields do not prevent discovery of an otherwise identified
+Thing. Counts/status report invalid, duplicate and unknown records without
+logging IDs or payloads. Missing controller identity gives unavailable discovery;
+missing Things gives absent discovery, not confirmed removal of hardware.
+
+The platform derives accessory UUIDs from `[AdvantageAir, MID, thing, ID]` or `[AdvantageAir, MID, light, ID]` for ordinary lights. IP, display name, inversion and exclusion do not affect identity. Changing collections does not migrate a cached accessory.
+
+### Lighting overlap
+
+`myLights.lights` and `myThings.things` are separate controller collections.
+Home Assistant handles both; its implementation does not establish a universal
+cross-collection physical identity mapping. The inspected historical fixtures
+also do not establish such a mapping. LightManager retains ordinary identities and adds a separate Things projection.
+
+The projection flags a Thing whose ID equals a light collection key or declared
+light ID as ambiguous, even if that light's state is malformed. This is a possible
+collision, **not** proof of equivalence or permission to merge identities. An
+unreadable lighting collection or any record rejected by the existing light
+validator also blocks automatic light/relay candidates, even with a valid
+collection key. Missing lighting data is uncertain when system.hasLights is
+true (or present but invalid); true with an empty collection is contradictory.
+An explicit false with no collection is not ambiguous. Omitted capability
+metadata retains candidate-only behaviour, not proof of physical separation.
+Names are never used for deduplication. Different IDs do not prove different
+physical equipment either. Unresolved lighting overlaps remain unavailable, including garage/gate ID collisions.
+
+## Configuration overrides and UI
+
+Save a new or changed controller address or port and reopen Settings. Discovery reads the saved destination. Garage/gate, blind and relay tabs offer Disable and Invert. Routine Things lights need no cards. Saved exceptions remain accessible offline. The UI can remove identified incompatible fields explicitly without silently rewriting unrelated records. Close discards a draft. Save applies the edited configuration on the affected bridge. An unsaved draft cannot grant command authority.
+
+For identified blinds and relays, clearing the last meaningful exception removes its identity-only record. The editor can drop a newly created empty collection while retaining a pre-existing one. Offline editing preserves uncertain entries. Lighting does not support inversion.
+
+### Internal override contract
+
+Optional `devices[].things` is a sparse array of identity-bound exceptions,
+not a saved inventory. The standard form omits the manual Things editor. Schema validation still applies. Users are not asked to enter
+MIDs or IDs. Discovery obtains both automatically.
+The example below documents the internal format, not a manual setup requirement:
+
+```json
+{
+  "ipAddress": "192.0.2.1",
+  "things": [
+    { "controllerId": "synthetic-controller", "id": "t1", "type": "gate", "invert": true, "disabled": true },
+    { "controllerId": "synthetic-controller", "id": "t2", "disabled": true }
+  ]
+}
+```
+
+Only `controllerId` and `id` are required within an override. Optional fields:
+
+- `disabled: true`: explicit exclusion. Preserve the entire entry while disabled.
+  False or omission restores default eligibility subject to capability and observation validity.
+- `invert: true`: swap logical endpoints only. False or omission leaves them as
+  reported. Toggling disabled must not discard inversion or type confirmation.
+- `type: "garage-door" | "gate"`: optional presentation override (default garage-door), valid only for a
+  reported garage/gate capability. There is no type/default requirement for
+  blinds, lights or ordinary relays.
+
+Omitting `things` or using an empty array leaves discovery active with no
+exceptions. Discovery never writes defaults or candidate rows into saved config.
+The schema adds no default values to override fields. Existing HVAC settings and
+optional light exclusions are retained independently. The unmerged earlier
+2A types `blind`, `relay-switch` and `relay-fan` are no longer accepted;
+existing experimental entries are flagged, not silently converted or deleted.
+
+Matching uses the exact controller MID and Thing ID tuple, never names or IPs.
+An override for an old MID is retained as unavailable (or excluded) alongside
+new-controller candidates. The same Thing ID on a replacement controller does
+not inherit its settings. Mixed MIDs can therefore remain saved during a
+replacement; no automatic reassignment occurs. Keep real identifiers private.
+
+Malformed values or duplicate overrides with identifiable MID/ID quarantine
+that identity only. All duplicate occurrences are rejected, including identical
+ones. An unidentifiable override might have been an exclusion of any device, so
+all Things in that configured controller fail closed until corrected. This does
+not affect HVAC, ordinary lighting, or separately configured controllers. Unsupported
+properties and attempts to supply qualification/operational flags are rejected.
+`invalidOverrides` counts structurally invalid/duplicate input entries;
+capability conflicts additionally produce `configurationStatus: "invalid"`.
+
+### Result and freshness contract
+
+Results join current discovery with saved exceptions, preserving offline
+exceptions without pretending there is a current observation:
+
+| Status | Meaning |
+| --- | --- |
+| automatic-candidate | Known capability with no required user decision; runtime checks still apply |
+| confirmed-candidate | Compatible optional garage/gate presentation |
+| excluded | Explicitly disabled; settings retained, current reading only if available |
+| unsupported | Unknown capability |
+| unavailable | Saved identity without a current valid observation |
+| invalid-override | Invalid, duplicate or capability-conflicting override |
+| ambiguous-lighting | Possible collision or inadequate lighting identity evidence |
+
+Configuration status is `default`, `valid` or `invalid`. The frozen result preserves reported and logical values separately with `physicalState: "unknown"`. Missing values are unavailable. Incompatible values are invalid. Controllers may report `dimPercent` as metadata. It does not establish position. A failed read invalidates command eligibility even when the last successful snapshot is retained.
+
+## Command execution
+
+| Endpoint | Target | Payload |
+| --- | --- | --- |
+| `/setAircon` | AC | Keyed JSON |
+| `/setLight` | Ordinary lights | Historical object syntax |
+| `/setThing` | Garage/gate | Single JSON record |
+| `/setThings` | Things lights/blinds/relays | Single keyed JSON record |
+
+A bare coordinator denies Things commands until the platform supplies explicit runtime policies. The platform checks controller ownership, current saved settings, complete inventory and compatible service binding. Things planners require a finite timestamp no later than now and less than 90 seconds old. The coordinator serialises polling and commands per controller. Queued work expires after 60 seconds. Ordinary single-step work has a 100-second admission-relative limit including queueing, fresh preflight and confirmation. MyZone has separate limits.
+
+At execution the plugin rechecks capability, identity and interpretation. The coordinator publishes eligible confirmation observations before matching them to a request. It applies Invert once to commands and once to interpret observed endpoints. A local refusal before dispatch does not initiate delivery reconciliation or cancel unrelated work. Cancellation checks remain in effect during readback. It reads back ambiguous deliveries without automatically sending another write. Shutdown prevents new admission. A terminal callback may still log an already established result.
+
+## Accessory behaviour
+
+- Garage doors and gates show eligible current endpoints. Their target may reflect a pending request. Raw 0 and 100 mean Closed and Open before inversion. The required `ObstructionDetected: false` is a compatibility value. It cannot establish safe travel.
+- Blinds accept only those endpoints. DIP 1 suppresses unchanged writes after fresh preflight. DIP 2 allows explicit repeats. An unchanged observation alone cannot confirm an ambiguous repeat. There is no Stop, travel estimate or intermediate position.
+- Binary lights and relays use 0 for Off and 100 for On. Things dimmers use zero for Off and positive brightness for On. On from Off requests 100 unless a positive target is pending. On while lit preserves confirmed brightness. Compatible pending On and brightness requests coalesce. Off replaces an unsent positive target.
+- A relay displays its latest eligible pending target despite older observations. Otherwise it follows controller readback. Rejection or missing confirmation faults the Switch until a valid observation restores availability. Apple Home Display As changes appearance only. No pulse, speed, dimming or independent electrical feedback is available. Physical maintained operation remains unverified.
+
+## Accessory lifecycle
+
+One later eligible retry is possible for a proven local construction failure. Once submitted, a registration exception leaves ownership uncertain. The plugin quarantines that identity for the session without retry or speculative removal. Siblings continue. The public API supplies no authoritative attachment or durable cache receipt. A normal return or restore callback can precede an invisible host failure. See [registration diagnostics](diagnostics.md#accessory-registration-and-restoration).
+
+All four native Things families share exclusion authority. An applied Disable setting denies
+operation; unregistration additionally requires successful valid system data, a finite
+non-future timestamp younger than 90 seconds, complete valid inventory, matching MID,
+valid explicit saved exclusion, deterministic UUID and unambiguous compatible cached
+markers and actual service. Platform controller ownership remains a separate gate.
+When the record exists, its capability must match the cached family. An individually
+absent record in an authoritative complete inventory may be explicitly excluded, as
+may a compatible record with an invalid endpoint. Neither case independently grants
+command eligibility. Uncertain exclusion retains the accessory unavailable until an
+authoritative observation arrives, even when Disable remains continuously saved.
+
+Blinds and Relays retain incompatible cached family ownership through capability
+changes, Disable and re-enable. Mixed-service or conflicting-marker caches are
+quarantined without conversion, replacement or ownership release. Removed objects'
+callbacks cannot regain authority after same-UUID re-registration: callbacks must
+belong to the current cache object. Existing garage/gate and Things-light callbacks
+retain the same protection. Ordinary light and HVAC exclusion semantics are unchanged.
+
+Relay identity is [AdvantageAir, MID, thing, ID], independent of address, name,
+inversion or exclusion, and distinct from ordinary [AdvantageAir, MID, light, ID].
+Failed reads, incomplete inventories and absence alone retain unavailable accessories.
+Recovery uses valid observations. No default settings are persisted.
+
+Re-enabling a deliberately excluded relay restores its Homebridge UUID. Apple Home
+manages room and display preferences separately. During Extras commissioning,
+General Relay 2 returned to the default room and its selected Fan display reverted
+to Switch. Check these preferences after re-enabling a relay.
+
+Disable affects this plugin only. It does not isolate equipment from other controls. The same UUID does not restore an old handler’s authority or guarantee room, scene or automation assignments.
+
+## Qualification and history
+
+The 4B registration correction protects current callback bindings. The terminal observer investigation found no additional controller operations. Combined 4C and installed 4D/4D.1 checks demonstrated simultaneous operation. Node 26 checks used synthetic controllers. See [lab evidence](developer-lab.md#combined-qualification), [API notes](advantage-air-api.md#myplace-things) and [hardware feedback](beta1-testing.md#hardware-feedback). Physical MyPlace and final release qualification remain outstanding.
+
+## Historical appendix
+
+The following [original incremental records](https://github.com/mitch7391/homebridge-advantageair/blob/bff6e374e379e2db0221138fd7df9341db7fdace/docs/myplace-things-discovery.md) describe the scope and pending gates at each stage. The current contract above supersedes earlier restrictions, plans and qualification status.
+
+<details>
+<summary>Research, fixtures, decisions and incremental qualification records</summary>
+
 ## Final Things configuration presentation (Increment 3C.4)
 
 Automatically discovered DIP 4/5 lights require no routine configuration cards.
@@ -21,7 +215,7 @@ Physical Things-lighting and integrated Homebridge 1.x Things qualification rema
 outstanding. Other accent themes and separate keyboard focus visibility have not
 been independently commissioned.
 
-# Native Things lighting (Increment 3C)
+### Native Things lighting (Increment 3C)
 
 DIP 4 On/Off lights and DIP 5 dimmers are automatically exposed as Lightbulb
 accessories when discovery, configuration and cross-collection identity checks pass.
@@ -63,7 +257,7 @@ References: Home Assistant core 2026.11.0 advantage_air/light.py and entity.py;
 Bre77/advantage_air c95838c17c7619b4eccb44d18b731752daa87316. The native integer
 validator deliberately avoids the Python client's bool/int equality conversion.
 
-# Native garage doors and gates (Increment 3B)
+### Native garage doors and gates (Increment 3B)
 
 DIP 3 and DIP 10 Things with complete valid inventory and endpoint observations now
 create native GarageDoorOpener accessories automatically. The default presentation
@@ -85,7 +279,7 @@ Production command admission uses saved settings, never the custom UI draft.
 DIP 10 firmware behaviour and physical readback timing remain beta validation topics.
 The foundation below remains shared by runtime eligibility and read-only UI discovery.
 
-# MyPlace Things discovery foundation (unreleased)
+### MyPlace Things discovery foundation (unreleased)
 
 This increment exposes `discoverThings(snapshot)` and `observeThings(pollState)`
 from `src/discovery/discoverThings.ts`. It does not enable Things accessories.
@@ -121,23 +315,6 @@ supports numbers, not string coercion. Physical subtype always remains
 `undetermined`. Names never establish capability. No output means garage versus
 gate, fractional positioning, direction, speed, obstruction detection or a
 confirmed physical state. Relay fan classification is deliberately not inferred.
-
-## Identity and malformed data
-
-Identity is a controller-scoped tuple using `system.mid` and the Thing's string
-ID, independent of its display name. No HomeKit UUID is generated. IDs must be
-1–64 ASCII letters/digits/underscore/hyphen and match the collection key; this
-conservative boundary mirrors native light IDs and may exclude undocumented IDs.
-All occurrences of a repeated ID are quarantined, even if one has a mismatched
-key. Other malformed entries are skipped individually. Duplicate names are fine.
-Output is sorted by ID and detached/frozen; callers cannot mutate the snapshot.
-
-Only bounded primitive values for `channelDipState`, `buttonType`, `dimPercent`
-and `value` are retained as reported data, with no physical-state interpretation.
-Malformed optional fields do not prevent discovery of an otherwise identified
-Thing. Counts/status report invalid, duplicate and unknown records without
-logging IDs or payloads. Missing controller identity gives unavailable discovery;
-missing Things gives absent discovery, not confirmed removal of hardware.
 
 ## Existing architecture boundaries
 
@@ -177,116 +354,6 @@ and non-operational. UI discovery never sends commands or saves configuration.
 DIP 8 does not distinguish momentary from maintained operation or identify the
 connected appliance. No relay type selection, Fan, Light or Outlet presentation
 is provided. Device names never establish capability, wiring or identity.
-
-### Internal override contract
-
-Optional `devices[].things` is a sparse array of identity-bound exceptions,
-not a saved inventory. The defective manual Things array editor has been removed
-from the standard form; schema validation remains. Users are not asked to enter
-MIDs or IDs. The subsequent discovery interface must obtain these automatically.
-The example below documents the internal format, not a manual setup requirement:
-
-```json
-{
-  "ipAddress": "192.0.2.1",
-  "things": [
-    { "controllerId": "synthetic-controller", "id": "t1", "type": "gate", "invert": true, "disabled": true },
-    { "controllerId": "synthetic-controller", "id": "t2", "disabled": true }
-  ]
-}
-```
-
-Only `controllerId` and `id` are required within an override. Optional fields:
-
-- `disabled: true`: explicit exclusion. Preserve the entire entry while disabled.
-  False or omission restores default eligibility subject to capability and observation validity.
-- `invert: true`: swap logical endpoints only. False or omission leaves them as
-  reported. Toggling disabled must not discard inversion or type confirmation.
-- `type: "garage-door" | "gate"`: optional presentation override (default garage-door), valid only for a
-  reported garage/gate capability. There is no type/default requirement for
-  blinds, lights or ordinary relays.
-
-Omitting `things` or using an empty array leaves discovery active with no
-exceptions. Discovery never writes defaults or candidate rows into saved config.
-The schema adds no default values to override fields. Existing HVAC settings and
-optional light exclusions are retained independently. The unmerged earlier
-2A types `blind`, `relay-switch` and `relay-fan` are no longer accepted;
-existing experimental entries are flagged, not silently converted or deleted.
-
-Matching uses the exact controller MID and Thing ID tuple, never names or IPs.
-An override for an old MID is retained as unavailable (or excluded) alongside
-new-controller candidates. The same Thing ID on a replacement controller does
-not inherit its settings. Mixed MIDs can therefore remain saved during a
-replacement; no automatic reassignment occurs. Keep real identifiers private.
-
-Malformed values or duplicate overrides with identifiable MID/ID quarantine
-that identity only. All duplicate occurrences are rejected, including identical
-ones. An unidentifiable override might have been an exclusion of any device, so
-all Things in that configured controller fail closed until corrected. This does
-not affect HVAC, lighting, or separately configured controllers. Unsupported
-properties and attempts to supply qualification/operational flags are rejected.
-`invalidOverrides` counts structurally invalid/duplicate input entries;
-capability conflicts additionally produce `configurationStatus: "invalid"`.
-
-### Result and freshness contract
-
-Results join current discovery with saved exceptions, preserving offline
-exceptions without pretending there is a current observation:
-
-| Status | Meaning |
-| --- | --- |
-| automatic-candidate | Known capability with no required user decision; garage/gate and supported lighting may operate |
-| confirmed-candidate | Compatible optional garage/gate presentation |
-| excluded | Explicitly disabled; settings retained, current reading only if available |
-| unsupported | Unknown capability |
-| unavailable | Saved identity without a current valid observation |
-| invalid-override | Invalid, duplicate or capability-conflicting override |
-| ambiguous-lighting | Possible collision or inadequate lighting identity evidence |
-
-`configurationStatus` is default, valid or invalid. The discovery status remains
-separate: absent, present (including empty), partial, malformed or unavailable.
-No result authorises removal of previously recognised hardware. The helper is
-stateless: a later lifecycle/UI consumer must retain previously recognised
-inventory separately, rather than infer deletion when unsaved candidates are
-absent from a result. Partial discovery keeps useful peers; saved exceptions
-remain even when their records are quarantined.
-
-Failed coordinator reads reject last-good observations. The existing freshness
-signal is used, without an invented age timeout. Future consumers must use current
-coordinator snapshots and invalidate readings on shutdown/disconnection, never
-reuse an old successful projection indefinitely. Results are detached and frozen.
-
-Garage/gate and DIP 4 accept only numeric endpoints 0/100. DIP 5 lighting accepts integer percentages 0-100.
-The result contains `reportedValue`, `logicalValue` and
-`physicalState: "unknown"`. Inversion changes logical 0/100, not the observation,
-identity, configuration or controller. It establishes no physical position,
-electrical output state, movement, obstruction, fan speed or blind travel.
-Missing values are unavailable; malformed and capability-incompatible values are invalid.
-`dimPercent` is retained as reported evidence, not interpreted as physical
-position or a qualified dimming control in this increment.
-
-Legacy `AdvAir.sh` sent 0/100 through /setThing and used manual inversion. This
-is evidence of command-state mapping only. Its fallback treating other values
-as endpoints is not reproduced. No HomeKit characteristic values are emitted.
-
-### Lighting overlap
-
-`myLights.lights` and `myThings.things` are separate controller collections.
-Home Assistant handles both; its implementation does not establish a universal
-cross-collection physical identity mapping. The inspected historical fixtures
-also do not establish such a mapping. LightManager retains ordinary identities and adds a separate Things projection.
-
-The projection flags a Thing whose ID equals a light collection key or declared
-light ID as ambiguous, even if that light's state is malformed. This is a possible
-collision, **not** proof of equivalence or permission to merge identities. An
-unreadable lighting collection or any record rejected by the existing light
-validator also blocks automatic light/relay candidates, even with a valid
-collection key. Missing lighting data is uncertain when system.hasLights is
-true (or present but invalid); true with an empty collection is contradictory.
-An explicit false with no collection is not ambiguous. Omitted capability
-metadata retains candidate-only behaviour, not proof of physical separation.
-Names are never used for deduplication. Different IDs do not prove different
-physical equipment either. Unresolved lighting overlaps remain unavailable, including garage/gate ID collisions.
 
 ## Next review gate: hybrid discovery interface
 
@@ -341,7 +408,6 @@ Future consumers must not remove cached accessories based on partial, malformed,
 absent or unavailable results. Even a complete snapshot is only inventory evidence,
 not physical removal confirmation; lifecycle policy remains a separate increment.
 
-
 ## Increment 3A: synthetic command foundation (historical transport design)
 
 This section records the original singular-endpoint foundation. Increment 3C above
@@ -386,7 +452,6 @@ to inversion during execution. Last-good failed reads never authorize writes.
 DIP 8 physical qualification remains outstanding. Pulses, movement estimation,
 obstruction sensing and physical position confirmation remain out of scope.
 
-
 Review hardening: Thing intentions retain their admitted raw endpoint. Planning
 (including no-write outcomes) and final pre-dispatch validation reject changed
 interpretation. Final local validation runs before dispatch/unresolved flags;
@@ -397,7 +462,6 @@ matcher then faults the command without discarding valid controller communicatio
 Non-Thing observation ordering remains unchanged. Queued intentions expire after
 60 seconds; selection instead starts the existing bounded preflight/execution
 phases, still subject to the existing admission-relative overall deadline.
-
 
 ## Native blinds (Increment 3D)
 
@@ -457,34 +521,8 @@ Rejected or unconfirmed commands fault the Switch. A subsequent valid observatio
 restores availability and reports the controller state. No independent physical
 equipment feedback is available.
 
-All four native Things families share exclusion authority. Disable immediately denies
-operation; unregistration additionally requires successful valid system data, a finite
-non-future timestamp younger than 90 seconds, complete valid inventory, matching MID,
-valid explicit saved exclusion, deterministic UUID and unambiguous compatible cached
-markers and actual service. Platform controller ownership remains a separate gate.
-When the record exists, its capability must match the cached family. An individually
-absent record in an authoritative complete inventory may be explicitly excluded, as
-may a compatible record with an invalid endpoint. Neither case independently grants
-command eligibility. Uncertain exclusion retains the accessory unavailable until an
-authoritative observation arrives, even when Disable remains continuously saved.
-
-Blinds and Relays retain incompatible cached family ownership through capability
-changes, Disable and re-enable. Mixed-service or conflicting-marker caches are
-quarantined without conversion, replacement or ownership release. Removed objects'
-callbacks cannot regain authority after same-UUID re-registration: callbacks must
-belong to the current cache object. Existing garage/gate and Things-light callbacks
-retain the same protection. Ordinary light and HVAC exclusion semantics are unchanged.
-
-Relay identity is [AdvantageAir, MID, thing, ID], independent of address, name,
-inversion or exclusion, and distinct from ordinary [AdvantageAir, MID, light, ID].
-Failed reads, incomplete inventories and absence alone retain unavailable accessories.
-Recovery uses valid observations. No default settings are persisted.
-
-Re-enabling a deliberately excluded relay restores its Homebridge UUID. Apple Home
-manages room and display preferences separately. During Extras commissioning,
-General Relay 2 returned to the default room and its selected Fan display reverted
-to Switch. Check these preferences after re-enabling a relay.
-
 The [Extras lab results](developer-lab.md#general-relay-commissioning) cover
 automated and owner-led simulator checks. Physical Blind and Relay qualification,
 combined Beta 4 integration and release qualification remain outstanding.
+
+</details>

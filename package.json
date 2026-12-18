@@ -2,9 +2,9 @@
   "name": "homebridge-advantageair",
   "displayName": "Homebridge Advantage Air",
   "type": "module",
-  "version": "4.0.0-beta.3",
+  "version": "4.0.0-beta.4",
   "private": false,
-  "description": "Public beta: native Advantage Air AC and MyPlace lights. Review beta guidance before installation.",
+  "description": "Public beta: native Homebridge integration for Advantage Air air conditioning and MyPlace lights, garage doors, gates, blinds and relays. Review beta guidance before installation.",
   "author": "mitch7391",
   "funding": [
     {
@@ -61,8 +61,8 @@
     "TEMPLATE_SOURCE.txt"
   ],
   "engines": {
-    "node": "^22.10.0 || ^24.0.0",
-    "homebridge": "^1.8.0 || ^2.0.0"
+    "node": "^22.10.0 || ^24.0.0 || ^26.0.0",
+    "homebridge": "^1.8.5 || ^2.0.0"
   },
   "scripts": {
     "build": "rimraf ./dist && tsc",

@@ -1,4 +1,6 @@
-# Native v4 beta: opt-in installation and hardware feedback
+<a id="native-v4-beta-opt-in-installation-and-hardware-feedback"></a>
+
+# Native v4 beta: installation and hardware feedback
 
 This guide covers installation and hardware feedback for native v4 betas.
 A version in this guide is not a publication announcement.
@@ -11,7 +13,9 @@ guarantee of stability. This software
 is under active development; bugs and incomplete hardware qualification remain.
 Do not install an unbuilt GitHub branch.
 
-## Before installing — Homebridge web UI
+<a id="before-installing--homebridge-web-ui"></a>
+
+## Before installing - Homebridge web UI
 
 1. Download a full Homebridge backup including configuration, accessories and
    pairing/storage. Keep it outside the Homebridge host. Record plugin, Cmd4,
@@ -25,10 +29,12 @@ Do not install an unbuilt GitHub branch.
    Timer testing. File-backed timer state may survive disabling Cmd4.
 5. Keep the working controller tablet/app available for normal recovery.
 
-## Install deliberately — Homebridge web UI
+<a id="install-deliberately--homebridge-web-ui"></a>
+
+## Install deliberately - Homebridge web UI
 
 Add **homebridge-advantageair**, selecting the precise announced version
-(for example, 4.0.0-beta.3 only once its release is announced). Do not select the v3 package's update action.
+(for example, 4.0.0-beta.4 only once its release is announced). Do not select the v3 package's update action.
 Homebridge plugin search has been verified to discover the standalone package.
 Search by exact package name and check the selected version before installing;
 alternate-version selection allows an explicit version. Do not change registry
@@ -36,23 +42,23 @@ tags to troubleshoot installation.
 
 If the UI cannot select the new package, use your host's supported npm install
 workflow with an explicit announced version, such as
-homebridge-advantageair@4.0.0-beta.3 once announced. For a
+homebridge-advantageair@4.0.0-beta.4 once announced. For a
 standard global npm-managed Homebridge installation only, the command below
 targets that same prefix. UI/container/local-prefix installations must use their
 documented package-management route; do not mix locations or add sudo blindly.
 
 **Run in the Homebridge host terminal, only for the global npm-managed case,
-after backup and only after Beta 3 publication is announced:**
+after backup and only after Beta 4 publication is announced:**
 
 ```sh
-npm install -g homebridge-advantageair@4.0.0-beta.3
+npm install -g homebridge-advantageair@4.0.0-beta.4
 ```
 
 Both latest and beta can move after separate release approval. Normal updates
 may offer subsequent beta versions; inspect release notes and preserve backups.
 Use the exact announced version for repeatable trials. Preserve the
 separately installed v3 package and its existing AdvAir.sh path. Native v4 does
-not supply that script and requires neither Cmd4 nor its shell dependencies.
+not supply that script and requires no Cmd4, Bash, curl or jq.
 
 **Existing native development installs under the old package name:** do not
 follow the fresh-install path below or pair a replacement bridge. First follow
@@ -70,18 +76,17 @@ manually while retaining the old accessories as a reference.
 
 ## Supported scope and evidence
 
-- Native legacy AC layout: Off/Heat/Cool thermostat, linked FanSpeed, separate
-  Ventilation and Dry fans, temperature-zone Switch + TemperatureSensor,
-  percentage-zone Lightbulb, MyZone selection and native countdown Timer.
-- Individual MyPlace relay and dimmer lights; automatic ID-based discovery and
-  optional excludedLightIds. Explicit empty aircons is supported for standalone
-  MyPlace. Omitted aircons has no real-device evidence and is rejected.
-- Historical packaged control campaigns passed those supported versions. The
+Use Node.js 22.10.0 or later in the 22.x series, 24.x or 26.x. Homebridge 1.8.5 runs with Node.js 22. For Homebridge 2.x, check that the selected release and all its dependencies support your Node version. Development tools may require a newer patch than the installed plugin. Node 26.0.0 with Homebridge 2.4.0 and Node 26.15.0 with Homebridge 2.5.1 passed installed-package checks using simulated controllers.
+
+- Air conditioning includes Off/Heat/Cool, linked fan speed, Ventilation and Dry, temperature and percentage zones, optional linked temperatures, MyZone where supported and a native countdown Timer. Choose your [zone layout](v3-migration.md#zone-layout-options) before arranging accessories.
+- MyPlace includes ordinary binary and dimmable lights, Things lights, garage doors, gates, endpoint-only blinds and maintained relay Switches. A standalone controller can report `aircons: {}`. Omitted air conditioning data remains unsupported. Save controller addresses and reopen Settings for read-only discovery. Use Disable and supported Invert settings only where needed.
+
+- Earlier package checks covered selected host versions. The
   standalone 128-file package then passed Linux Homebridge 2.4.0 / Node 24.21.0
   and Homebridge 1.8.5 / Node 22.23.3 coexistence, restart and cache-owner migration
   with genuine v3 3.12.2; twelve native accessory identities and Timer duration survived. Node 22/24 CI
   passed on the published source commit
-  95c41ca771cb159cde0d2decee23f6f1d5df1018; Node 26 is excluded.
+  95c41ca771cb159cde0d2decee23f6f1d5df1018; that campaign excluded Node 26.
 - Hardware evidence is mainly the maintainer's e-zone AC. MyZone, percentage
   zones and MyPlace lights have simulator/HAP coverage; four simulated lights
   also passed manual Apple Home checks. Physical MyPlace lights remain a beta
@@ -104,16 +109,21 @@ not a guarantee of completed physical action.
   Select another reference zone explicitly before closing it.
 - Lights: relay On/Off; dimmer On/Off and brightness; external tablet updates;
   retained brightness while off; restart without duplicate accessories.
-- On a real dimmer try 1%, 5%, 9%, 10% and 11%. For each record requested HomeKit
+- On an ordinary MyPlace dimmer try 1%, 5%, 9%, 10% and 11%. For each record requested HomeKit
   value, physical response and subsequent getSystemData brightness: accepted,
   clamped, quantised or rejected. The older API notes say 10–100; Beta 1 deliberately
   keeps 0–100 / minStep 1, without clamping or 5%/10% rounding. Test 0 separately;
   normal Off must use state:off, not an assumption that value:0 is equivalent.
+
+- Things dimmers use zero for Off and a positive value for On. Compare power, brightness, external changes and restart for both lighting families.
+- For garage doors and gates use only normal, safe Open and Close operations. Never obstruct travel or interfere with manufacturer protection. Check external changes and use Invert only if required.
+- For blinds compare the two endpoints with actual position. Stop and intermediate positions are unsupported. For relays report the connected equipment if known. Only try normal On/Off operation with known compatible equipment. Check external changes and inversion. The controller cannot independently confirm movement, obstruction, position or electrical output.
+- Record Home settings before trying Disable on a non-essential accessory. Removal may wait for valid discovery. Disable prevents plugin operation only. Re-enabling can require room, display, scene or automation changes.
+
 - Timer: check native duration, start/cancel and countdown readback with legacy
   Timer polling disabled. Apple Home's picker may impose its own minimum.
-- Large homes: collect whole-house scene/Siri outcomes. The 98-output stress
-  result proves safe bounding, not eventual completion beyond the 64-pending,
-  30-second-expiry queue. Do not assume every light changed without readback.
+
+- Large homes: the historical 98-output stress run demonstrated bounded work. The coordinator currently tracks up to 64 distinct pending keys and expires queued requests after 60 seconds. Check actual readback after scenes or Siri commands.
 
 Controller-managed constant zones are documented, but simulator tests do not
 prove pressure relief or response timing on a particular firmware. Preserve
@@ -122,7 +132,9 @@ confirmation or a qualified supervised procedure; do not deliberately close all
 outlets on a running system to test this beta. Report existing observations of
 controller overrides with model/firmware and readback, not guessed guarantees.
 
-## Zone layout hardware acceptance — 26 October 2026
+<a id="zone-layout-hardware-acceptance--26-october-2026"></a>
+
+## Zone layout hardware acceptance - 26 October 2026
 
 Install only a version announced by the maintainer. See the [configuration and migration guidance](v3-migration.md#zone-layout-options-development-not-included-in-published-beta-2)
 for Switch / Light, Lights, Fans and optional **Link Zone Temperatures**. Defaults
@@ -153,7 +165,7 @@ temperature-service identity repair, corrected Fan quick-toggle presentation,
 retained pairing/room assignment and stable identifiers on a subsequent restart.
 It is separate evidence from the actual plugin settings-UI trial above.
 
-**Additional acceptance — 29 October 2026:** Subsequent maintainer testing on Homebridge 2.4.0 / Node 24 with the real e-zone controller confirmed deliberate Switches → Fans → Switches transitions. Disabling temperature linking when returning to Switches restored all six separate temperature accessories. Pairing, accessory identities and room assignments were preserved.
+**Additional acceptance - 29 October 2026:** Subsequent maintainer testing on Homebridge 2.4.0 / Node 24 with the real e-zone controller confirmed deliberate Switches → Fans → Switches transitions. Disabling temperature linking when returning to Switches restored all six separate temperature accessories. Pairing, accessory identities and room assignments were preserved.
 
 The corrected single-controller settings form displayed populated values, supported an unchanged Save and presented the compact migration warning correctly. Controller-indexed logs accurately reported layout changes, temperature reconciliation and HomeKit identity warnings.
 
@@ -167,7 +179,7 @@ These options do not add individual zone thermostats or alter controller airflow
 - Reproducible software bugs: [GitHub Issues](https://github.com/mitch7391/homebridge-advantageair/issues).
 - General setup or support questions: [Q&A Discussions](https://github.com/mitch7391/homebridge-advantageair/discussions/categories/q-a).
 
-State native v4 or legacy Cmd4 (or both). Include reproduction steps, expected
+Include the controller model, firmware, tablet app, connected AC and MyPlace device types. Successful reports are welcome too. State native v4 or legacy Cmd4 (or both). Include reproduction steps, expected
 and observed outcomes, exact versions, and sanitised debug logs around one
 failure. Plugin Detailed debug logging does not require Homebridge -D.
 For light issues include relay/dimmer capability and sanitised ID/readback; for
@@ -175,13 +187,11 @@ AC include sensor/percentage layout and selected MyZone/constant information.
 Remove addresses, controller UIDs, names, locations, PINs and notification tokens.
 Do not post full raw controller dumps or Homebridge backups publicly.
 
-Known limits include Things/gates/doors/blinds/windows, groups/scenes, alternative
-zone thermostats, mode-specific file timers and automatic Home arrangement
-migration. Siri may confuse linked fan-speed requests with other Fan services;
-this is not evidence of a failed controller transport. Node 26 and plugin-card
-registry presentation remain separate follow-up work.
+Unsupported features include motorised windows, Things motion sensors, plugin-managed groups and scenes, individual zone thermostats, legacy mode-specific timers and automatic migration of Home arrangements. Siri may confuse linked fan-speed requests with other Fan services. This alone does not establish a controller transport failure.
 
-## Rollback — Homebridge web UI
+<a id="rollback--homebridge-web-ui"></a>
+
+## Rollback - Homebridge web UI
 
 Stop native control and disable the native platform/child bridge before restoring
 exclusive Cmd4 operation. Preserve its storage if you may resume the beta later.

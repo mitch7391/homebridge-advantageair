@@ -61,8 +61,8 @@
               "default": "Aircon"
             },
             "excludedLightIds": {
-              "title": "Excluded MyPlace light IDs (optional)",
-              "description": "Leave empty to discover all light outputs. Use controller light IDs, not names.",
+              "title": "Excluded ordinary MyPlace light IDs (optional)",
+              "description": "Exclude individual lights reported in the controller's myLights collection. Use controller light IDs, not names. Things exclusions are managed separately.",
               "type": "array",
               "uniqueItems": true,
               "items": {
@@ -72,7 +72,7 @@
             },
             "things": {
               "title": "MyPlace Things overrides (internal)",
-              "description": "Sparse identity-bound exceptions managed by the future discovery interface. No operational Things controls are enabled by this increment.",
+              "description": "Individual MyPlace Things settings managed through the plugin Settings UI. Only explicitly configured exceptions are stored. Supported Things are discovered automatically.",
               "type": "array",
               "items": {
                 "type": "object",
@@ -81,30 +81,31 @@
                 "properties": {
                   "controllerId": {
                     "title": "Controller MID",
-                    "description": "Internal controller identity obtained from discovery; never rebound by name or address.",
+                    "description": "Controller identity obtained automatically through discovery. Settings are not reassigned by controller name or IP address.",
                     "type": "string",
                     "pattern": "^\\S(?:.*\\S)?$"
                   },
                   "id": {
                     "title": "Thing ID",
-                    "description": "Internal Thing ID obtained from discovery.",
+                    "description": "Thing identity obtained automatically through discovery.",
                     "type": "string",
                     "pattern": "^[a-zA-Z0-9_-]{1,64}$"
                   },
                   "type": {
-                    "title": "Garage or gate confirmation",
+                    "title": "Garage door or gate override",
+                    "description": "Retained optional setting for compatible garage doors and gates. Automatic discovery does not require this setting.",
                     "type": "string",
                     "enum": ["garage-door", "gate"]
                   },
                   "invert": {
-                    "title": "Invert reported endpoints",
-                    "description": "Swap the interpretation of reported 0 and 100. Does not alter controller values or establish physical position.",
+                    "title": "Invert",
+                    "description": "Reverse commands and controller-reported endpoint interpretation for supported garage doors, gates, blinds and general-purpose relays. Does not establish independent physical feedback.",
                     "type": "boolean"
                   },
                   "disabled": {
-                    "title": "Exclude from future HomeKit exposure",
+                    "title": "Disable Thing",
                     "type": "boolean",
-                    "description": "Preserve this entry and its overrides when disabled. False or omission restores default eligibility, not operational qualification."
+                    "description": "Exclude this Thing from Apple Home and prevent operation through this plugin. Other configured settings are retained. Re-enabling restores eligibility subject to valid controller discovery."
                   }
                 }
               }

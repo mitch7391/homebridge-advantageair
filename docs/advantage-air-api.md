@@ -13,6 +13,8 @@ The documents describe MyAir5 and later systems with suitable tablet app
 versions. They do not establish compatibility with every older controller.
 Saved v3 fixtures and future device testing supplement this documentation.
 
+Home Assistant’s [cover, light and switch implementations](myplace-things-discovery.md#evidence-and-conservative-interpretation) were inspected on 7, 9 and 8 November 2026 respectively. See also the [Bre77 client](https://github.com/Bre77/advantage_air/tree/c95838c17c7619b4eccb44d18b731752daa87316). These sources describe software behaviour. Physical MyPlace testing remains outstanding.
+
 ## Shared reads
 
 - HTTP GET /getSystemData, normally on port 2025.
@@ -38,17 +40,37 @@ The document mentions empty {} responses while hardware confirms a change,
 potentially taking up to four seconds. Which responses this affects is
 ambiguous and requires testing.
 
-## Additional devices
+<a id="additional-devices"></a>
 
-- Discover devices under myThings.things.
-- channelDipState identifies the device category.
-- buttonType describes the displayed control.
-- Commands use /setThing?json=... and target one device.
-- Documented command values are 0 and 100 only.
-- Physical-position feedback for doors and blinds is not established by
-  the document. Do not assume a button value confirms physical position.
+## MyPlace Things
 
-## Lights
+| DIP | Capability | Service | Write endpoint | Raw values |
+| --- | --- | --- | --- | --- |
+| 1, 2 | Blind | WindowCovering | `/setThings` | 0 or 100 |
+| 3, 10 | Garage door or gate | GarageDoorOpener | `/setThing` | 0 or 100 |
+| 4 | Binary Things light | Lightbulb | `/setThings` | 0 or 100 |
+| 5 | Dimmable Things light | Lightbulb | `/setThings` | Integer 0-100 |
+| 8 | General-purpose relay | Switch | `/setThings` | 0 or 100 |
+| Other/malformed | Unknown | Not exposed | None | None |
+
+Discover individual devices under `myThings.things`. The numeric `channelDipState` identifies the supported device capability. The `buttonType` describes the controller's displayed control but does not independently establish operational capability or physical feedback. Unrecognised and unsupported capabilities are not exposed as operational accessories.
+
+Garage doors and gates use the singular `/setThing` endpoint: `{"id":"THING_ID","value":100}`. Things lights, blinds and general-purpose relays use the plural `/setThings` endpoint with a single keyed record: `{"THING_ID":{"id":"THING_ID","value":100}}`. Both endpoints use HTTP GET with a URL-encoded `json` query parameter. The original additional-device API documentation describes singular commands with values 0 and 100. The plural implementation is informed by Home Assistant and its Advantage Air client. Despite its plural name, native v4 sends only one Thing record per request. The plugin does not automatically fall back to another endpoint or retransmit an ambiguously delivered command.
+
+For garage doors, gates and blinds raw 0 represents Closed and raw 100 represents Open. For binary lights and general-purpose relays raw 0 represents Off and raw 100 represents On. Where supported, saved Invert reverses both command mapping and controller-state interpretation. A successful HTTP response is not sufficient to confirm a command. Dispatched commands require subsequent eligible readback matching the requested raw value, subject to the special DIP 2 repeated-command ambiguity rule.
+
+Unlike ordinary MyPlace dimmable lights, Things dimmers represent power and brightness through a single numerical value. Zero represents Off; positive values represent On at the corresponding brightness. Turning On from Off requests 100%, unless a positive brightness target is already pending. Turning On while already On preserves confirmed brightness. No separate previous-brightness memory is maintained. Brightness is exposed at integer steps from 0 to 100; controller-specific limits and physical behaviour remain subject to qualification.
+
+| Endpoint | Target | Payload |
+| --- | --- | --- |
+| `/setAircon` | AC | Keyed JSON |
+| `/setLight` | Ordinary lights | Historical object syntax |
+| `/setThing` | Garage/gate | Single JSON record |
+| `/setThings` | Things lights/blinds/relays | Single keyed JSON record |
+
+<a id="lights"></a>
+
+## Ordinary MyPlace lights
 
 - Discover lights under myLights.lights.
 - relay: true identifies an on/off-only light.
@@ -114,21 +136,8 @@ No implementation change or new validation run is required by this decision.
 
 ## Current implementation
 
-The platform creates one client/coordinator per configured controller, sharing
-polling, command serialization, freshness, deadlines and confirmation. Native
-AC accessories and individual MyPlace light accessories are implemented. Lights
-are discovered automatically from `myLights.lights`; optional per-controller
-`excludedLightIds` uses IDs, not names. Groups, scenes and Things are ignored.
+One client and coordinator per controller share polling, serial command execution, deadlines and readback confirmation across air conditioning, ordinary lights and Things. The controller MID, collection and device ID distinguish lights from Things. Use `excludedLightIds` only for ordinary lights and sparse `devices[].things` exceptions for Things.
 
-Light identity combines controller ID and light ID, independent of name or IP.
-Relay evidence exposes On; dimmer evidence exposes On and Brightness. Established
-dimmer capability is retained when readings become incomplete, with unavailable
-readings reported rather than fabricated state. Missing observations never imply
-Off or permission to remove cached accessories. Ambiguous writes are read back
-without blind resend. Shutdown stops admission and cancels queued work.
+Commands require fresh observations, a compatible capability and the current accessory binding. The plugin rechecks saved inversion before dispatch. It retains established accessories as unavailable when observations are incomplete or incompatible. Shutdown cancels queued work. A Boolean `false` explicitly rejects a write. The plural Things endpoint also recognises `{"ack":false}`. The singular and ordinary light endpoints do not apply that object rule.
 
-The existing physical AC acceptance remains valid. Packaged simulator compatibility
-passed on Homebridge 2.4.0 / Node 24.21.0 and Homebridge 1.8.5 / Node 22.23.3.
-Standalone lab and manual Apple Home sanity checks do not replace physical MyPlace
-light acceptance: that remains a beta-tester responsibility, including firmware
-readback, offline/recovery behaviour and the low-brightness checks above.
+Use Apple Home scenes and automations with the exposed accessories. The plugin does not manage controller groups or scenes, motorised windows or motion sensors. The maintainer tested e-zone AC on hardware. Combined Homebridge 1 and 2 tests used simulated controllers. See [hardware feedback](beta1-testing.md#hardware-feedback) and [Things discovery](myplace-things-discovery.md).

@@ -17,6 +17,8 @@ labelled `Earlier command confirmed`. The final confirmed request is logged at
 info level. A request already satisfied by fresh preflight data sends no write
 and produces only an `Already in requested state` debug message.
 
+An accepted HomeKit request may temporarily display the requested target while the controller command is pending. This presentation is not confirmation that the controller or connected equipment has completed the requested action. Command confirmation is based on eligible controller readback matching the requested state. Controller-reported endpoints for garage doors, gates, blinds and general-purpose relays do not establish independent physical position, movement, obstruction detection or electrical output. An explicitly rejected or unconfirmed command may leave the affected accessory temporarily unavailable. Subsequent valid observations allow recovery to the reported controller state. Ambiguous command delivery is reconciled through bounded readback rather than automatic retransmission.
+
 ## Debug diagnostics
 
 Enable **Detailed debug logging** for a controller in plugin settings, or
@@ -33,9 +35,8 @@ ID, endpoint path, and elapsed milliseconds since dispatch. The Homebridge log
 timestamp and configured controller name provide context. Queue waiting is not
 included in that duration.
 
-Body events report only the JSON shape, such as `object` or `empty-object`.
-An explicit false write response is marked `rejected: true`. A body event does
-not assert that system-data validation or command confirmation succeeded.
+Body events report only the JSON shape, such as `object` or `empty-object`. A Boolean false response to a write is marked `rejected: true`. The plural `/setThings` command handler also recognises an object containing `ack: false` as an explicit rejection, although its HTTP body diagnostic reports only the JSON shape. The absence of a rejection marker in an HTTP timing event does not establish command acceptance or successful confirmation. Review the corresponding command outcome messages.
+
 Error reasons are fixed categories: connect, http, body, json, timeout, or
 cancelled. Requests cancelled before dispatch have no HTTP timing events.
 
@@ -47,6 +48,12 @@ are ignored so they cannot change request outcomes or interrupt discovery.
 Do not use the old `zone-trial-timing.mjs` preload with native diagnostics;
 otherwise both layers emit timing logs. Keeping that untracked helper on disk
 does not activate it.
+
+### Shutdown behaviour
+
+Shutdown stops command admission and cancels outstanding queued work. A terminal confirmation or failure message may still be emitted if its outcome was established immediately before shutdown, including when shutdown occurs during publication of the final controller state. Such a message reports an already established outcome. It does not indicate that another command was dispatched or that normal controller operation continued after shutdown.
+
+Normal accessory and registration messages may include configured names and accessory UUIDs. Before sharing diagnostic logs publicly, remove personal names, locations and other identifying information. Include the relevant command and surrounding controller communication messages rather than publishing complete Homebridge logs or controller responses.
 
 ## Scope and validation
 

@@ -158,8 +158,9 @@ test('JSON-only light exclusions stay in the schema without any generated form c
   visit(config.layout);
   assert.equal(keys.some(key => key.includes('excludedLightIds') || key.includes('*')), false);
   assert.deepEqual(controller.properties.excludedLightIds, {
-    title: 'Excluded MyPlace light IDs (optional)',
-    description: 'Leave empty to discover all light outputs. Use controller light IDs, not names.',
+    title: 'Excluded ordinary MyPlace light IDs (optional)',
+    description: 'Exclude individual lights reported in the controller\'s myLights collection. ' +
+      'Use controller light IDs, not names. Things exclusions are managed separately.',
     type: 'array',
     uniqueItems: true,
     items: { type: 'string', pattern: '^[a-zA-Z0-9_-]{1,64}$' },
