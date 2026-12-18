@@ -147,8 +147,8 @@ these remain two separately approved operations.
 ## Future release sequence
 
 1. Prepare a separately reviewed, unused version on v4-beta, including the lock
-   root and version-pinned tests/docs. Keep private:true during ordinary development;
-   release enablement to private:false requires explicit approval. Preserve beta
+   root and version-pinned tests/docs. Retain private:false on v4-beta during development.
+   Publication still requires separate explicit approval. Preserve beta
    publishConfig, the guards and the recorded hardware qualification boundaries.
 2. Use the standalone clone and source preflight above. Qualify the exact clean
    source with applicable green CI and package evidence.
