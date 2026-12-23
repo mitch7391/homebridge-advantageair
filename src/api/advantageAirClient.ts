@@ -1,3 +1,8 @@
+import { thingBlindPayload } from './thingBlindCommand.js';
+import { thingRelayPayload } from './thingRelayCommand.js';
+import { thingLightPayload } from './thingLightCommand.js';
+import { thingPayload } from './thingCommand.js';
+import type { ThingEndpoint } from './thingCommand.js';
 import { lightPayload } from './lightCommand.js';
 import { validateTimerWrite } from './timerCommand.js';
 import type { TimerField } from './timerCommand.js';
@@ -11,7 +16,7 @@ import type { SystemData } from './systemData.js';
 
 export interface RequestDiagnostic {
   id: number;
-  endpoint: '/getSystemData' | '/setAircon' | '/setLight';
+  endpoint: '/getSystemData' | '/setAircon' | '/setLight' | '/setThing' | '/setThings';
   event: 'send' | 'headers' | 'body' | 'error';
   elapsedMs: number;
   status?: number;
@@ -37,6 +42,22 @@ export class AdvantageAirRequestError extends Error {
 export class AirconCommandRejectedError extends AdvantageAirRequestError {}
 
 export class ZoneCommandRejectedError extends AirconCommandRejectedError {}
+
+/** Only read transport failures with a known transient cause may be reconciled again. */
+export class TransientControllerReadError extends AdvantageAirRequestError {}
+
+function transientTransport(error: unknown): boolean {
+  if (!error || typeof error !== 'object') {
+    return false;
+  }
+  const code = 'code' in error ? error.code : undefined;
+  const cause = 'cause' in error ? error.cause : undefined;
+  const causeCode = cause && typeof cause === 'object' && 'code' in cause ? cause.code : undefined;
+  return [code, causeCode].some(value => typeof value === 'string' && [
+    'ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'EHOSTUNREACH', 'ENETUNREACH', 'EPIPE',
+    'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT', 'UND_ERR_SOCKET',
+  ].includes(value));
+}
 
 export class AdvantageAirClient {
   private readonly endpoint: URL;
@@ -72,6 +93,51 @@ export class AdvantageAirClient {
     this.endpoint = new URL(`http://${host}:${port}/getSystemData`);
     this.timeoutMs = timeoutMs;
     this.onDiagnostic = options.onDiagnostic;
+  }
+
+  async requestThingRelay(id: string, value: ThingEndpoint, signal?: AbortSignal): Promise<unknown> {
+    const endpoint = new URL('/setThings', this.endpoint);
+    endpoint.searchParams.set('json', thingRelayPayload(id, value));
+    this.inFlight = undefined;
+    const response = await this.requestJson(endpoint, signal);
+    if (response === false || (typeof response === 'object' && response !== null && 'ack' in response && response.ack === false)) {
+      throw new AirconCommandRejectedError('Controller rejected the relay command.');
+    }
+    return response;
+  }
+
+  async requestThingBlind(id: string, value: ThingEndpoint, signal?: AbortSignal): Promise<unknown> {
+    const endpoint = new URL('/setThings', this.endpoint);
+    endpoint.searchParams.set('json', thingBlindPayload(id, value));
+    this.inFlight = undefined;
+    const response = await this.requestJson(endpoint, signal);
+    if (response === false || (typeof response === 'object' && response !== null && 'ack' in response && response.ack === false)) {
+      throw new AirconCommandRejectedError('Controller rejected the blind command.');
+    }
+    return response;
+  }
+
+  async requestThingLight(id: string, value: number, signal?: AbortSignal): Promise<unknown> {
+    const endpoint = new URL('/setThings', this.endpoint);
+    endpoint.searchParams.set('json', thingLightPayload(id, value));
+    this.inFlight = undefined;
+    const response = await this.requestJson(endpoint, signal);
+    if (response === false || (typeof response === 'object' && response !== null && 'ack' in response && response.ack === false)) {
+      throw new AirconCommandRejectedError('Controller rejected the Things lighting command.');
+    }
+    return response;
+  }
+
+  async requestThing(id: string, value: ThingEndpoint, signal?: AbortSignal): Promise<unknown> {
+    const payload = thingPayload(id, value);
+    const endpoint = new URL('/setThing', this.endpoint);
+    endpoint.searchParams.set('json', payload);
+    this.inFlight = undefined;
+    const response = await this.requestJson(endpoint, signal);
+    if (response === false) {
+      throw new AirconCommandRejectedError('Controller rejected the Thing command.');
+    }
+    return response;
   }
 
   async requestLight(id: string, field: 'state' | 'value', value: boolean | number, signal?: AbortSignal): Promise<unknown> {
@@ -286,7 +352,8 @@ export class AdvantageAirClient {
     const diagnostic = (event: RequestDiagnostic['event'], details: Partial<RequestDiagnostic> = {}) => {
       try {
         this.onDiagnostic?.({
-          id, endpoint: endpoint.pathname === '/setLight' ? '/setLight' : endpoint.pathname === '/setAircon' ? '/setAircon' : '/getSystemData',
+          id, endpoint: endpoint.pathname === '/setThings' ? '/setThings' : endpoint.pathname === '/setThing' ? '/setThing'
+            : endpoint.pathname === '/setLight' ? '/setLight' : endpoint.pathname === '/setAircon' ? '/setAircon' : '/getSystemData',
           event, elapsedMs: Math.round(performance.now() - started), ...details,
         });
       } catch {
@@ -306,11 +373,13 @@ export class AdvantageAirClient {
             Accept: 'application/json',
           },
         });
-      } catch {
+      } catch (error) {
         if (signal?.aborted) {
           throw new AdvantageAirRequestError('Controller request cancelled.');
         }
-        throw new AdvantageAirRequestError(
+        const RequestError = endpoint.pathname === '/getSystemData' && (controller.signal.aborted || transientTransport(error))
+          ? TransientControllerReadError : AdvantageAirRequestError;
+        throw new RequestError(
           controller.signal.aborted
             ? 'Controller request timed out.'
             : 'Could not connect to the controller.',
@@ -321,7 +390,9 @@ export class AdvantageAirClient {
       if (!response.ok) {
         reason = 'http';
         await response.body?.cancel();
-        throw new AdvantageAirRequestError(
+        const RequestError = endpoint.pathname === '/getSystemData' && [408, 502, 503, 504].includes(response.status)
+          ? TransientControllerReadError : AdvantageAirRequestError;
+        throw new RequestError(
           `Controller returned HTTP ${response.status}.`,
         );
       }
@@ -331,11 +402,13 @@ export class AdvantageAirClient {
 
       try {
         body = await response.text();
-      } catch {
+      } catch (error) {
         if (signal?.aborted) {
           throw new AdvantageAirRequestError('Controller request cancelled.');
         }
-        throw new AdvantageAirRequestError(
+        const RequestError = endpoint.pathname === '/getSystemData' && (controller.signal.aborted || transientTransport(error))
+          ? TransientControllerReadError : AdvantageAirRequestError;
+        throw new RequestError(
           controller.signal.aborted
             ? 'Controller request timed out.'
             : 'Could not read the controller response.',

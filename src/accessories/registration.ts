@@ -1,0 +1,146 @@
+import type { API, PlatformAccessory } from 'homebridge';
+import { PLATFORM_NAME, PLUGIN_NAME } from '../settings.js';
+import { quarantineThing } from './thingExclusion.js';
+
+type Cache = Map<string, PlatformAccessory>;
+
+// One lifecycle per platform cache, including the shared UUID namespace of all Things.
+const registries = new WeakMap<Cache, Registrations>();
+
+export function registrations(cache: Cache): Registrations {
+  let registry = registries.get(cache);
+  if (!registry) {
+    registry = new Registrations(cache);
+    registries.set(cache, registry);
+  }
+  return registry;
+}
+
+function families(api: API) {
+  const { Switch, Lightbulb, GarageDoorOpener, WindowCovering, Fan, Valve, Thermostat, TemperatureSensor } = api.hap.Service;
+  return {
+    Relay: [Switch], Blind: [WindowCovering], Garage: [GarageDoorOpener], Light: [Lightbulb], ThingLight: [Lightbulb],
+    MyZone: [Switch], Thermostat: [Thermostat, Fan], ModeFan: [Fan], Timer: [Valve], Temperature: [TemperatureSensor],
+    ZoneSwitch: [Switch, Lightbulb, Fan, TemperatureSensor], PercentageZone: [Lightbulb, Fan],
+  };
+}
+
+type Family = keyof ReturnType<typeof families>;
+
+function compatible(api: API, accessory: PlatformAccessory, family: Family): boolean {
+  const services = families(api)[family];
+  return accessory.services.every(service => service.UUID === api.hap.Service.AccessoryInformation.UUID
+    || services.some(type => type.UUID === service.UUID));
+}
+
+class Registrations {
+  private readonly blocked = new Set<string>();
+  private readonly retry = new Set<string>();
+  private readonly pending = new Set<string>();
+  private readonly restored = new WeakMap<PlatformAccessory, Family>();
+  private readonly active = new WeakMap<PlatformAccessory, object>();
+  report?: (message: string) => void;
+
+  constructor(private readonly cache: Cache) {}
+
+  unavailable(uuid: string): boolean {
+    return this.blocked.has(uuid) || this.pending.has(uuid);
+  }
+
+  private problem(uuid: string, name: string, family: string, stage: string, retry = false): void {
+    if (this.blocked.has(uuid)) {
+      return;
+    }
+    if (!retry) {
+      this.blocked.add(uuid);
+    }
+    const advice = retry ? 'Will retry once on a subsequent observation.'
+      : 'Accessory unavailable. Check Homebridge errors, resolve the conflict and restart the affected bridge.';
+    try {
+      this.report?.(`${family} "${name}" (${uuid}): ${stage}. ${advice}`);
+    } catch {
+      // Logging must not interrupt discovery of the next accessory.
+    }
+  }
+
+  restore(api: API, accessory: PlatformAccessory): boolean {
+    const { UUID: uuid, displayName: name, context } = accessory;
+    const prior = this.cache.get(uuid);
+    const claims = (Object.keys(families(api)) as Family[]).filter(key => key === 'ModeFan'
+      ? context.advantageAirModeFan === 'vent' || context.advantageAirModeFan === 'dry'
+      : context['advantageAir' + key] === true);
+    const family = claims[0];
+    if (prior === accessory) {
+      return false;
+    }
+    if (prior || this.unavailable(uuid)) {
+      this.problem(uuid, name, family ?? 'Accessory', 'Duplicate or conflicting cache claim, ownership uncertain');
+      if (prior) {
+        quarantineThing(api, prior);
+      }
+      quarantineThing(api, accessory);
+      return false;
+    }
+    this.cache.set(uuid, accessory);
+    if (claims.length > 1 || (family && !compatible(api, accessory, family))) {
+      this.problem(uuid, name, claims.join('/'), 'Incompatible restored services or ownership');
+      quarantineThing(api, accessory);
+      return false;
+    }
+    if (family) {
+      this.restored.set(accessory, family);
+    }
+    return true;
+  }
+
+  /** A normal synchronous return establishes plugin ownership only. Homebridge supplies no attachment or persistence receipt. */
+  bind<T extends object>(api: API, uuid: string, name: string, family: Family,
+    prepare: (accessory: PlatformAccessory, current: () => boolean) => T): { accessory: PlatformAccessory; handler: T } | undefined {
+    if (this.unavailable(uuid)) {
+      return;
+    }
+    const cached = this.cache.get(uuid);
+    let accessory: PlatformAccessory;
+    let handler: T;
+    const current = () => handler !== undefined && !this.unavailable(uuid)
+      && this.cache.get(uuid) === accessory && this.active.get(accessory) === handler;
+    if (cached) {
+      accessory = cached;
+      const owner = this.restored.get(cached);
+      if ((owner && owner !== family) || !compatible(api, cached, family)) {
+        this.problem(uuid, name, family, 'Incompatible cached service ownership');
+        quarantineThing(api, cached);
+        return;
+      }
+      handler = prepare(accessory, current);
+    } else {
+      try {
+        accessory = new api.platformAccessory(name, uuid);
+        handler = prepare(accessory, current);
+      } catch {
+        const retry = !this.retry.has(uuid);
+        this.retry.add(uuid);
+        this.problem(uuid, name, family, 'Local preparation failed before registration', retry);
+        return;
+      }
+      this.retry.delete(uuid);
+      this.pending.add(uuid);
+      try {
+        api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
+      } catch {
+        // The host may already have cached, attached or persisted this exact object.
+        this.problem(uuid, name, family, 'Registration failed, host ownership uncertain');
+        return;
+      } finally {
+        this.pending.delete(uuid);
+      }
+      if (this.blocked.has(uuid) || this.cache.has(uuid)) {
+        this.problem(uuid, name, family, 'Conflicting ownership during registration');
+        return;
+      }
+      this.cache.set(uuid, accessory);
+    }
+    this.active.set(accessory, handler);
+    return { accessory, handler };
+  }
+}

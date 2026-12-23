@@ -1,11 +1,12 @@
+import { registrations } from './registration.js';
 import { updateAccessoryInformation } from './accessoryInformation.js';
 import type { API, PlatformAccessory } from 'homebridge';
 import type { ControllerPollState } from '../api/controllerPoller.js';
 import type { ControllerCoordinator } from '../api/controllerCoordinator.js';
 import { ZoneCommandError } from '../api/zoneCommand.js';
 import { discoverDevices } from '../discovery/discoverDevices.js';
-import { PLATFORM_NAME, PLUGIN_NAME } from '../settings.js';
 import { PercentageZoneAccessory } from './percentageZoneAccessory.js';
+import { cachedZoneControlType, type ZoneControlType } from './zoneLayout.js';
 
 export class PercentageZoneManager {
   private readonly handlers = new Map<string, PercentageZoneAccessory>();
@@ -19,6 +20,7 @@ export class PercentageZoneManager {
       'readPercentageZoneState' | 'requestPercentageZoneState' | 'readZonePercentage' | 'requestZonePercentage'>,
     private readonly warn: (message: string) => void,
     private readonly onCreated: (name: string) => void,
+    private readonly controlType: ZoneControlType = 'switch-light',
   ) {}
 
   static prepareCachedAccessory(api: API, accessory: PlatformAccessory): void {
@@ -30,7 +32,7 @@ export class PercentageZoneManager {
     };
     new PercentageZoneAccessory(api, accessory, {
       getOn: unavailable, setOn: unavailable, getPercentage: unavailable, setPercentage: unavailable, warn: () => undefined,
-    }).update();
+    }, cachedZoneControlType(accessory)).update();
   }
 
   update(state: ControllerPollState): void {
@@ -49,7 +51,7 @@ export class PercentageZoneManager {
         }
         const switchId = this.api.hap.uuid.generate(JSON.stringify([device.identity, 'zone-switch']));
         // A sensor dropout must not add a Lightbulb alongside an existing Switch.
-        if (this.accessories.get(switchId)?.context.advantageAirZoneSwitch === true) {
+        if (registrations(this.accessories).unavailable(switchId) || this.accessories.get(switchId)?.context.advantageAirZoneSwitch === true) {
           continue;
         }
         this.present.add(device.identity);
@@ -79,34 +81,37 @@ export class PercentageZoneManager {
       return;
     }
     const cached = this.accessories.get(uuid);
-    const accessory = cached ?? new this.api.platformAccessory(`${name} Zone`, uuid);
-    const use = <T>(operation: () => T): T => {
-      if (this.stopped || !this.present.has(identity)) {
-        throw new ZoneCommandError('The percentage-controlled zone is unavailable.');
+    const binding = registrations(this.accessories).bind(this.api, uuid, `${name} Zone`, 'PercentageZone', (accessory, current) => {
+      const use = <T>(operation: () => T): T => {
+        if (!current() || this.stopped || !this.present.has(identity)) {
+          throw new ZoneCommandError('The percentage-controlled zone is unavailable.');
+        }
+        return operation();
+      };
+      const handler = new PercentageZoneAccessory(this.api, accessory, {
+        getOn: () => use(() => this.coordinator.readPercentageZoneState(identity)),
+        setOn: on => use(() => this.coordinator.requestPercentageZoneState(identity, on)),
+        getPercentage: () => use(() => this.coordinator.readZonePercentage(identity)),
+        setPercentage: value => use(() => this.coordinator.requestZonePercentage(identity, value)),
+        warn: this.warn,
+      }, this.controlType);
+      const metadataChanged = updateAccessoryInformation(this.api, accessory, sysType);
+      const needsMarker = accessory.context.advantageAirPercentageZone !== true;
+      const layoutChanged = cachedZoneControlType(accessory) !== this.controlType;
+      accessory.context.advantageAirPercentageZone = true;
+      accessory.context.advantageAirZoneControlType = this.controlType;
+      if (cached && (needsMarker || metadataChanged || layoutChanged)) {
+        this.api.updatePlatformAccessories([accessory]);
       }
-      return operation();
-    };
-    const handler = new PercentageZoneAccessory(this.api, accessory, {
-      getOn: () => use(() => this.coordinator.readPercentageZoneState(identity)),
-      setOn: on => use(() => this.coordinator.requestPercentageZoneState(identity, on)),
-      getPercentage: () => use(() => this.coordinator.readZonePercentage(identity)),
-      setPercentage: value => use(() => this.coordinator.requestZonePercentage(identity, value)),
-      warn: this.warn,
+      return handler;
     });
-    const metadataChanged = updateAccessoryInformation(this.api, accessory, sysType);
-    const needsMarker = accessory.context.advantageAirPercentageZone !== true;
-    accessory.context.advantageAirPercentageZone = true;
-    if (cached && (needsMarker || metadataChanged)) {
-      this.api.updatePlatformAccessories([accessory]);
+    if (!binding) {
+      return;
     }
-    if (!cached) {
-      this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
-      this.accessories.set(uuid, accessory);
-    }
-    this.handlers.set(identity, handler);
+    this.handlers.set(identity, binding.handler);
     if (!cached) {
       try {
-        this.onCreated(accessory.displayName);
+        this.onCreated(binding.accessory.displayName);
       } catch {
         // A logging failure must not interrupt discovery.
       }

@@ -1,3 +1,4 @@
+import { registrations } from './registration.js';
 import { airconAccessoryName, updateAccessoryName } from './accessoryName.js';
 import type { HomeNameResolver } from '../discovery/homeNames.js';
 import { updateAccessoryInformation } from './accessoryInformation.js';
@@ -7,7 +8,6 @@ import type { ControllerPollState } from '../api/controllerPoller.js';
 import type { ControllerCoordinator } from '../api/controllerCoordinator.js';
 import { ThermostatCommandError } from '../api/thermostatCommand.js';
 import { discoverDevices } from '../discovery/discoverDevices.js';
-import { PLATFORM_NAME, PLUGIN_NAME } from '../settings.js';
 import { ThermostatAccessory } from './thermostatAccessory.js';
 import { DuplicateControllerError } from './zoneTemperatureManager.js';
 
@@ -96,44 +96,45 @@ export class ThermostatManager {
           }
           continue;
         }
-        const accessory = cached ?? new this.api.platformAccessory(name, uuid);
-        const use = <T>(operation: () => T): T => {
-          if (this.stopped || !this.present.has(identity)) {
-            throw new ThermostatCommandError('The air conditioner is unavailable.');
+        const binding = registrations(this.accessories).bind(this.api, uuid, name, 'Thermostat', (accessory, current) => {
+          const use = <T>(operation: () => T): T => {
+            if (!current() || this.stopped || !this.present.has(identity)) {
+              throw new ThermostatCommandError('The air conditioner is unavailable.');
+            }
+            return operation();
+          };
+          const handler = new ThermostatAccessory(this.api, accessory, {
+            getCurrentMode: () => use(() => this.coordinator.readThermostatCurrentMode(identity)),
+            getTargetMode: () => use(() => this.coordinator.readThermostatMode(identity)),
+            getCurrentTemperature: () => use(() => this.coordinator.readThermostatCurrentTemperature(identity)),
+            getTargetTemperature: () => use(() => this.coordinator.readThermostatTemperature(identity)),
+            setTargetMode: mode => use(() => this.coordinator.requestThermostatMode(identity, mode)),
+            setTargetTemperature: temperature => use(() => this.coordinator.requestThermostatTemperature(identity, temperature)),
+            warn: this.warn,
+          });
+          const needsFan = !accessory.getServiceById(this.api.hap.Service.Fan, 'fan-speed');
+          const fan = new FanSpeedAccessory(this.api, accessory,
+            () => use(() => this.coordinator.readFanSpeed(identity)),
+            percentage => use(() => this.coordinator.requestFanSpeed(identity, percentage)), this.warn);
+          const namesChanged = rename(accessory);
+          const metadataChanged = updateAccessoryInformation(this.api, accessory, state.data!.system.sysType);
+          const needsMarker = accessory.context.advantageAirThermostat !== true;
+          accessory.context.advantageAirThermostat = true;
+          if (cached && (needsMarker || needsFan || metadataChanged || namesChanged)) {
+            this.api.updatePlatformAccessories([accessory]);
           }
-          return operation();
-        };
-        const handler = new ThermostatAccessory(this.api, accessory, {
-          getCurrentMode: () => use(() => this.coordinator.readThermostatCurrentMode(identity)),
-          getTargetMode: () => use(() => this.coordinator.readThermostatMode(identity)),
-          getCurrentTemperature: () => use(() => this.coordinator.readThermostatCurrentTemperature(identity)),
-          getTargetTemperature: () => use(() => this.coordinator.readThermostatTemperature(identity)),
-          setTargetMode: mode => use(() => this.coordinator.requestThermostatMode(identity, mode)),
-          setTargetTemperature: temperature => use(() => this.coordinator.requestThermostatTemperature(identity, temperature)),
-          warn: this.warn,
+          return { update: () => {
+            handler.update();
+            fan.update();
+          } };
         });
-        const needsFan = !accessory.getServiceById(this.api.hap.Service.Fan, 'fan-speed');
-        const fan = new FanSpeedAccessory(this.api, accessory,
-          () => use(() => this.coordinator.readFanSpeed(identity)),
-          percentage => use(() => this.coordinator.requestFanSpeed(identity, percentage)), this.warn);
-        const namesChanged = rename(accessory);
-        const metadataChanged = updateAccessoryInformation(this.api, accessory, state.data.system.sysType);
-        const needsMarker = accessory.context.advantageAirThermostat !== true;
-        accessory.context.advantageAirThermostat = true;
-        if (cached && (needsMarker || needsFan || metadataChanged || namesChanged)) {
-          this.api.updatePlatformAccessories([accessory]);
+        if (!binding) {
+          continue;
         }
-        if (!cached) {
-          this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
-          this.accessories.set(uuid, accessory);
-        }
-        this.handlers.set(identity, { update: () => {
-          handler.update();
-          fan.update();
-        } });
+        this.handlers.set(identity, binding.handler);
         if (!cached) {
           try {
-            this.onCreated?.(accessory.displayName);
+            this.onCreated?.(binding.accessory.displayName);
           } catch {
             // A logging failure must not interrupt discovery.
           }

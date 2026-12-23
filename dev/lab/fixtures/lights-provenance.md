@@ -19,8 +19,9 @@ Combined AC/light lab tests overlay these sanitised collections on the existing
 MyZone fixture. Delayed, incomplete, busy and malformed observations in tests
 are deliberately synthetic failure cases, not claims about captured firmware.
 
-`myplace-extras.json` is the four-output interactive lab profile: two relay
+`myplace-extras.json` retains four ordinary light outputs: two relay
 patterns from `lights-large.json` and two dimmer patterns from `lights-small.json`.
 Names, IDs, initial states and dimmer levels are synthetic; its empty `aircons`
-envelope is not a captured standalone controller response. No groups or Things
-are included.
+envelope is not a captured standalone controller response. There are no groups. The expanded
+fixture also includes eight synthetic Things (garage and gate, two lights, two
+blinds and two general relays).

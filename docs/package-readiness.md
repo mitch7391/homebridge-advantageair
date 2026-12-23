@@ -12,12 +12,7 @@ This metadata correction does not relicense the retained template material:
 alongside the project's MIT licence. Header artwork attribution also remains in
 `assets/README.md`.
 
-The standalone name is `homebridge-advantageair`. Author `mitch7391`, exact
-PayPal funding URL, version and engines are retained. Canonical repository metadata
-and the approved 20 search keywords were updated after publication for a future
-package release; they do not change the immutable Beta 1 npm artifact.
-Development `private: true` is intentional; the published source used the separately
-approved `private: false` release change.
+The standalone package is `homebridge-advantageair`. The project retains the author, PayPal funding URL, MIT licence, repository and 20 search keywords. Metadata prepared for later releases does not change the immutable Beta 1 artifact. Development on `v4-beta` retains `private: false`. The separate `master` policy remains unchanged. Publication requires explicit approval.
 
 ## Build and package contract
 
@@ -29,8 +24,11 @@ There is no consumer install/prepare hook and no compiler dependency at runtime.
 Do not use `--ignore-scripts` for a release pack: it intentionally bypasses npm's
 build safeguard and is suitable only for separately verified build artifacts.
 
+The custom Settings UI uses the pinned runtime dependency `@homebridge/plugin-ui-utils@2.2.7`. The native plugin needs no Cmd4, shell tools or TypeScript compiler at runtime. Prime the isolated npm cache for the UI dependency and its closure before the offline consumer check. Investigate cache misses separately from package errors.
+
 The explicit file allowlist includes:
 
+- `homebridge-ui/**` including the Settings server and browser assets,
 - `dist` JavaScript, declarations and JavaScript source maps;
 - `config.schema.json` and the exact two header assets plus their attribution;
 - `docs/v3-migration.md`, `docs/native-package-transition.md`,
@@ -58,7 +56,7 @@ without overwriting an existing local configuration. It then installs the tarbal
 offline into a disposable consumer and imports/registers only AdvantageAir
 without contacting a controller or needing development dependencies. Temporary
 probes are removed even on failure; the archive and manifest are retained in the
-printed temporary directory for review. Node 22/24 Linux CI runs this check.
+printed temporary directory for review. The candidate Linux CI matrix runs this check on Node 22, 24 and 26.
 Only the internal pack and offline consumer-install child environments disable
 inherited dry-run so their local validation artifacts exist. The parent's
 publication dry-run and all hooks remain intact; no check publishes anything.
@@ -80,26 +78,15 @@ during initial publication, without a separate latest-promotion command.
 The following gates apply to a new, separately reviewed release, not to
 republishing 4.0.0-beta.1:
 
-1. Run Linux `npm ci`, lint, tests and `npm run check:package` on the reviewed
-   commit. This verifies clean-build/package lifecycle and the final allowlist. A developer's existing node_modules is not a clean-install result.
-2. Run `npm audit --omit=dev` and separately `npm audit` with registry access.
-   There are currently no production npm dependencies. Previously reported
-   development-tool advisories require assessment for the next release; do not use
-   `npm audit fix` blindly or confuse development issues with runtime exposure.
+1. Run Linux `npm ci`, lint, the full suite and `npm run check:package` on the exact reviewed commit. Verify the resulting archive and allowlist from a clean build.
+2. Review `npm audit --omit=dev` and the full `npm audit` separately. Assess runtime and transitive exposure independently of development tooling. Do not apply automatic fixes.
 3. Preserve the completed standalone Linux Homebridge 2.4.0 / Node 24.21.0 and
    Homebridge 1.8.5 / Node 22.23.3 coexistence/restart/cache-owner campaigns.
    Release-policy/documentation changes do not invalidate that runtime evidence.
    See [compatibility evidence](homebridge1-compatibility.md); this does not
-   establish every permitted patch version. Current ranges remain Node `^22.10.0 || ^24.0.0` and Homebridge
-   `^1.8.0 || ^2.0.0`.
-4. Choose an unused beta version using the registry, obtain explicit publication
-   approval, then change `private` explicitly to false in a separately reviewed
-   release change. Packing and compatibility checks accept both explicit boolean
-   states under the same beta metadata policy. Follow [beta publication](beta-publication.md);
-   publish a new version with beta, inspect its artifact and actual tag outcome,
-   then separately approve latest promotion if a tag change is needed. Preserve
-   both v3 tags and do not bypass scripts. No repository check or CI job performs
-   publication or tag promotion. Latest is intentionally a beta during this programme.
+   establish every permitted patch version. The candidate declares Node `^22.10.0 || ^24.0.0 || ^26.0.0` and Homebridge `^1.8.5 || ^2.0.0`. The selected host and its dependencies must also accept the runtime. Homebridge 1.8.0 to 1.8.4 have no declared Node overlap with this plugin. Keep the Homebridge 1.8.5 job on Node 22. The 184 files including 165 compiled assets from the earlier development candidate are historical evidence only.
+4. Recheck the version is unused. Use a clean standalone clone with its own `.git` directory and the reviewed Node/npm toolchain. Run the source preflight and verify npm generates the approved `gitHead`. Obtain independent review of the exact candidate and green CI, then separate approvals for rehearsal and publication. Never publish from a linked worktree or a raw tarball.
+5. Follow [beta publication](beta-publication.md). Publish only with the approved beta tag and verify the official registry archive, integrity, every file, metadata and tags. Stop on an ambiguous response. Do not retry automatically or repair tags. Any latest promotion requires separate approval. Preserve both v3 tags. Repository checks and CI do not publish.
 
 Existing native development migrations still need a backed-up real Apple Home
 pairing/room/automation check; simulated cache restoration is not that evidence.

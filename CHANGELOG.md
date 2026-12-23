@@ -1,4 +1,81 @@
-## 4.0.0-beta.1 (2026-10-19) — public beta / GitHub prerelease
+## 4.0.0-beta.4
+
+### Added
+
+- Automatic MyPlace Things discovery and controller-scoped accessory identities (PRs #158 and #159).
+- Custom Homebridge Settings UI with individual controller configuration, read-only Things discovery and configuration preservation (PR #160).
+- Shared Things command execution and confirmation infrastructure (PR #161).
+- Native garage door and gate accessories with Open/Close control (PR #162).
+- Native binary and dimmable Things lighting, alongside existing ordinary MyPlace lighting (PR #163).
+- Native endpoint-only blind accessories (PR #164).
+- Native general-purpose relay Switch accessories (PR #165).
+- Individual Things exclusion and supported inversion settings.
+- Expanded simulator, automated regression and packaged-runtime compatibility coverage.
+
+### Improved
+
+- Shared controller command coordination across HVAC and MyPlace accessory families.
+- Accessory registration, restoration, ownership validation and individual failure containment (PR #166).
+- Pending relay state presentation during command execution.
+- Configuration and accessory preservation during incomplete or unavailable discovery.
+- Accessory identity and cross-collection ambiguity handling.
+- Beta release source and package provenance verification (PR #157).
+- README, configuration guidance, migration documentation and developer references.
+
+### Known limitations
+
+- Physical MyPlace hardware and broader controller firmware qualification remain ongoing.
+- Blind control is restricted to Open and Close endpoints.
+- Independent physical position, movement, obstruction and electrical feedback are unavailable.
+- General-purpose relays provide maintained binary control only.
+- Migration from legacy Cmd4 accessories requires manual Apple Home arrangement.
+
+See [installation, backup and feedback guidance](docs/beta1-testing.md).
+
+Compatibility for this candidate includes Node.js 22 (from 22.10.0), 24 and 26. Use Homebridge 1.8.5 with Node.js 22, or a Homebridge 2.x release whose runtime dependencies also support your Node.js version. Node.js 26 was tested with Homebridge 2.4.0 and 2.5.1.
+
+## 4.0.0-beta.3
+
+- Improve controller command reliability with separate 60-second queue waiting,
+  10-second preflight and 30-second write/confirmation budgets. Preserve serial
+  execution, FIFO ordering, supersession and single-write safety; reconcile
+  ambiguous delivery through readback without blindly retrying writes (PR #151).
+- Bound compound MyZone operations separately and handle definite rejections
+  without unnecessarily cancelling unrelated queued work.
+- Add per-controller Switch / Light (default), Lights and Fans zone layouts,
+  plus optional linked temperatures for sensor-equipped zones. Sensorless
+  Brightness/Rotation Speed controls continue to represent damper opening (PR #152).
+- Reconcile linked temperature service identities only when necessary, retain
+  zone accessory identities, and report actual migrations with sanitised logs.
+  Correct the settings UI while preserving optional settings and existing defaults.
+- **Back up Homebridge and record scenes and automations before changing layouts
+  or temperature linking.** Affected actions may be removed and zone-only scenes
+  deleted even when pairing and rooms are retained. Switching back does not restore them.
+- Physical e-zone testing covered rapid zone commands, fan confirmation and
+  selected layout/linking transitions, settings Save, migration logs and unchanged
+  restarts. MyZone and MyPlace lighting acceptance used simulators with Apple Home;
+  broader controller, firmware and physical lighting qualification remains open.
+- Install only after the maintainer's announcement; see [installation, backup and feedback guidance](docs/beta1-testing.md).
+
+<a id="400-beta2-2026-10-21--public-beta--github-prerelease"></a>
+
+## 4.0.0-beta.2 (2026-10-21) - public beta / GitHub prerelease
+
+- Remove the unwanted MyPlace light exclusion editor from the visible Homebridge
+  Settings page. Name, IP Address, Port and controller/global Detailed debug
+  logging remain visible. The maintainer visually accepted the corrected schema
+  on the Raspberry Pi's published Beta 1 installation on 20 October 2026.
+- Preserve automatic MyPlace light discovery and optional advanced exclusions
+  through JSON configuration. Accessory identities, runtime operation and
+  controller communication are unchanged.
+- Include approved post-Beta-1 documentation, canonical repository metadata and
+  the 20 approved npm search keywords. Search indexing is not immediate or guaranteed.
+- This remains beta software with the existing hardware qualification limits.
+  See [installation, backup and feedback guidance](docs/beta1-testing.md).
+
+<a id="400-beta1-2026-10-19--public-beta--github-prerelease"></a>
+
+## 4.0.0-beta.1 (2026-10-19) - public beta / GitHub prerelease
 
 - Native Advantage Air AC accessories with shared polling/command coordination,
   bounded confirmation and stable cached identities; no Cmd4 required for native use.

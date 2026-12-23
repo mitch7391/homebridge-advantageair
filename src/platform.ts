@@ -1,5 +1,10 @@
+import { registrations } from './accessories/registration.js';
+import { RelayManager } from './accessories/relayManager.js';
+import { BlindManager } from './accessories/blindManager.js';
 import { claimController } from './discovery/controllerOwnership.js';
 import { lightId } from './api/lightCommand.js';
+import { GarageDoorManager } from './accessories/garageDoorManager.js';
+import { garageDoorPolicy } from './api/thingCommand.js';
 import { LightManager } from './accessories/lightManager.js';
 import { detailedDebug, HomeNames } from './discovery/homeNames.js';
 import { TimerValveManager } from './accessories/timerValveManager.js';
@@ -21,6 +26,8 @@ import { ModeFanManager } from './accessories/modeFanManager.js';
 import { MyZoneManager } from './accessories/myZoneManager.js';
 import { PercentageZoneManager } from './accessories/percentageZoneManager.js';
 import { DuplicateControllerError, ZoneTemperatureManager } from './accessories/zoneTemperatureManager.js';
+import { zoneLayout } from './accessories/zoneLayout.js';
+import { captureZoneLayouts, reportZoneLayoutChanges } from './accessories/zoneLayoutLogging.js';
 
 interface ConfiguredController {
   refreshAccessories: () => void;
@@ -28,12 +35,16 @@ interface ConfiguredController {
   debug: boolean;
   poller: ControllerCoordinator;
   switchManager: ZoneSwitchManager;
+  temperatureManager: ZoneTemperatureManager;
   thermostatManager: ThermostatManager;
   modeFanManager: ModeFanManager;
   myZoneManager: MyZoneManager;
   percentageManager: PercentageZoneManager;
   timerManager: TimerValveManager;
   lightManager: LightManager;
+  garageDoorManager: GarageDoorManager;
+  blindManager: BlindManager;
+  relayManager: RelayManager;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -54,6 +65,7 @@ export class AdvantageAirPlatform implements DynamicPlatformPlugin {
     public readonly api: API,
   ) {
     this.homeNames = new HomeNames(message => this.log.warn(message));
+    registrations(this.accessories).report = message => this.log.error(message);
     this.configureControllers(this.config.devices);
 
     this.api.on('didFinishLaunching', () => {
@@ -75,19 +87,25 @@ export class AdvantageAirPlatform implements DynamicPlatformPlugin {
       for (const controller of this.controllers) {
         controller.poller.stop();
         controller.switchManager.stop();
+        controller.temperatureManager.stop();
         controller.thermostatManager.stop();
         controller.modeFanManager.stop();
         controller.myZoneManager.stop();
         controller.percentageManager.stop();
         controller.timerManager.stop();
         controller.lightManager.stop();
+        controller.garageDoorManager.stop();
+        controller.blindManager.stop();
+        controller.relayManager.stop();
       }
     });
   }
 
   configureAccessory(accessory: PlatformAccessory): void {
     this.log.debug('Loading accessory from cache:', accessory.displayName);
-    this.accessories.set(accessory.UUID, accessory);
+    if (!registrations(this.accessories).restore(this.api, accessory)) {
+      return;
+    }
     ZoneTemperatureManager.prepareCachedAccessory(this.api, accessory);
     ZoneSwitchManager.prepareCachedAccessory(this.api, accessory);
     ThermostatManager.prepareCachedAccessory(this.api, accessory);
@@ -96,6 +114,9 @@ export class AdvantageAirPlatform implements DynamicPlatformPlugin {
     PercentageZoneManager.prepareCachedAccessory(this.api, accessory);
     TimerValveManager.prepareCachedAccessory(this.api, accessory);
     LightManager.prepareCachedAccessory(this.api, accessory);
+    GarageDoorManager.prepareCachedAccessory(this.api, accessory);
+    BlindManager.prepareCachedAccessory(this.api, accessory);
+    RelayManager.prepareCachedAccessory(this.api, accessory);
   }
 
   private configureControllers(devices: unknown): void {
@@ -131,6 +152,7 @@ export class AdvantageAirPlatform implements DynamicPlatformPlugin {
         if (device.debug !== undefined && typeof device.debug !== 'boolean') {
           throw new Error('Debug must be true or false.');
         }
+        const layout = zoneLayout(device);
 
         const ipAddress = device.ipAddress.trim();
         const port = device.port ?? 2025;
@@ -175,6 +197,7 @@ export class AdvantageAirPlatform implements DynamicPlatformPlugin {
           this.accessories,
           accessoryName => this.log.info(name, 'Created accessory:', accessoryName),
           owner,
+          layout.linkTemperatures,
         );
 
         const updateManagers: Array<(state: ControllerPollState) => void> = [
@@ -183,9 +206,11 @@ export class AdvantageAirPlatform implements DynamicPlatformPlugin {
         let latestState: ControllerPollState = { lastAttemptFailed: false };
         const refreshAccessories = (coordinator: ControllerCoordinator) => {
           let updateFailed = false;
+          let previousLayouts: ReturnType<typeof captureZoneLayouts> | undefined;
           if (latestState.data && !latestState.lastAttemptFailed) {
             try {
               claimController(this.api, latestState.data, owner);
+              previousLayouts = captureZoneLayouts(this.api, this.accessories, latestState.data);
             } catch (error) {
               if (error instanceof DuplicateControllerError) {
                 coordinator.stop();
@@ -208,6 +233,11 @@ export class AdvantageAirPlatform implements DynamicPlatformPlugin {
               updateFailed = true;
             }
           }
+          if (previousLayouts && !updateFailed && latestState.data) {
+            reportZoneLayoutChanges(previousLayouts, captureZoneLayouts(this.api, this.accessories, latestState.data),
+              message => this.log.info(`Controller ${index + 1}:`, message),
+              message => this.log.warn(`Controller ${index + 1}:`, message));
+          }
           if (updateFailed && !accessoryUpdateFailed) {
             this.log.error(
               'Controller accessory update failed:',
@@ -217,6 +247,8 @@ export class AdvantageAirPlatform implements DynamicPlatformPlugin {
           }
           accessoryUpdateFailed = updateFailed;
         };
+        // Deny until construction is complete; policy and manager share the existing coordinator.
+        let relayManager: RelayManager | undefined = undefined;
         const poller = new ControllerCoordinator(client, (state, reason) => {
           latestState = state;
           const namesChanged = state.data && !state.lastAttemptFailed
@@ -277,15 +309,16 @@ export class AdvantageAirPlatform implements DynamicPlatformPlugin {
             );
           }
         }, message => this.log.warn(name, message), (event) => {
-          const state = event.kind === 'lightOn' ? (event.on ? 'On' : 'Off')
-            : event.kind === 'lightBrightness' ? 'brightness ' + event.brightness + '%'
-              : event.kind === 'timer' ? (event.active ? 'timer ' + event.seconds / 60 + ' minutes' : 'timer cancelled')
-                : event.kind === 'zone' ? (event.on ? 'Open' : 'Closed')
-                  : event.kind === 'percentage' ? 'zone percentage ' + event.percentage + '%'
-                    : event.kind === 'modeFan' ? (event.mode === 'vent' ? 'Ventilation' : 'Dry Mode') + (event.on ? ' On' : ' Off')
-                      : event.kind === 'fan' ? 'fan speed ' + (event.percentage === 100 ? 'Auto Mode' : fanSetting(event.percentage).fan)
-                        : event.kind === 'mode' ? event.mode
-                          : event.kind === 'myZone' ? 'MyZone ' + event.zoneName : String(event.temperature) + ' °C';
+          const state = event.kind === 'thingLight' ? 'light level ' + event.value + '%'
+            : event.kind === 'lightOn' ? (event.on ? 'On' : 'Off')
+              : event.kind === 'lightBrightness' ? 'brightness ' + event.brightness + '%'
+                : event.kind === 'timer' ? (event.active ? 'timer ' + event.seconds / 60 + ' minutes' : 'timer cancelled')
+                  : event.kind === 'zone' ? (event.on ? 'Open' : 'Closed')
+                    : event.kind === 'percentage' ? 'zone percentage ' + event.percentage + '%'
+                      : event.kind === 'modeFan' ? (event.mode === 'vent' ? 'Ventilation' : 'Dry Mode') + (event.on ? ' On' : ' Off')
+                        : event.kind === 'fan' ? 'fan speed ' + (event.percentage === 100 ? 'Auto Mode' : fanSetting(event.percentage).fan)
+                          : event.kind === 'mode' ? event.mode
+                            : event.kind === 'myZone' ? 'MyZone ' + event.zoneName : String(event.temperature) + ' °C';
           if (event.superseded || event.outcome === 'unchanged') {
             if (debug) {
               diagnostic(name, event.name,
@@ -299,7 +332,23 @@ export class AdvantageAirPlatform implements DynamicPlatformPlugin {
             diagnostic(name, event.name, 'MyZone', event.zoneName,
               event.step + ' step:', event.outcome, event.reason ?? '');
           }
+        }, { ...garageDoorPolicy(() => device.things), lighting: true, blinds: true, relays: true,
+          qualifies: identity => relayManager?.qualifies(identity) === true,
+          onRelayConfirmation: event => {
+            if (debug) {
+              diagnostic(name, 'Relay controller endpoint:', event.on ? 'On' : 'Off', event.outcome);
+            }
+          },
         });
+
+        relayManager = new RelayManager(this.api, this.accessories, poller, () => device.things);
+        updateManagers.push(state => relayManager!.update(state));
+
+        const blindManager = new BlindManager(this.api, this.accessories, poller, () => device.things);
+        updateManagers.push(state => blindManager.update(state));
+
+        const garageDoorManager = new GarageDoorManager(this.api, this.accessories, poller, () => device.things);
+        updateManagers.push(state => garageDoorManager.update(state));
 
         const switchManager = new ZoneSwitchManager(
           this.api,
@@ -307,6 +356,7 @@ export class AdvantageAirPlatform implements DynamicPlatformPlugin {
           poller,
           message => this.log.warn(name, message),
           accessoryName => this.log.info(name, 'Created accessory:', accessoryName),
+          layout.type,
         );
         updateManagers.unshift(state => switchManager.update(state));
 
@@ -327,7 +377,7 @@ export class AdvantageAirPlatform implements DynamicPlatformPlugin {
 
         const percentageManager = new PercentageZoneManager(this.api, this.accessories, poller,
           message => this.log.warn(name, message),
-          accessoryName => this.log.info(name, 'Created accessory:', accessoryName));
+          accessoryName => this.log.info(name, 'Created accessory:', accessoryName), layout.type);
         updateManagers.push(state => percentageManager.update(state));
 
         const myZoneManager = new MyZoneManager(this.api, this.accessories, poller,
@@ -342,12 +392,13 @@ export class AdvantageAirPlatform implements DynamicPlatformPlugin {
 
         this.homeNames.configure(index, name, device.homeName);
         const lightManager = new LightManager(this.api, this.accessories, poller, exclusions,
-          message => this.log.warn(name, message));
+          message => this.log.warn(name, message), () => device.things);
         updateManagers.push(state => lightManager.update(state));
 
         this.controllers.push({
           refreshAccessories: () => refreshAccessories(poller), name, debug, poller,
-          switchManager, thermostatManager, modeFanManager, percentageManager, myZoneManager, timerManager, lightManager,
+          switchManager, temperatureManager, thermostatManager, modeFanManager, percentageManager, myZoneManager, timerManager,
+          lightManager, garageDoorManager, blindManager, relayManager,
         });
       } catch (error) {
         const reason = error instanceof Error
