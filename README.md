@@ -61,7 +61,7 @@ Supported Things can be individually excluded using **Disable Thing**. Garage do
 *Native thermostat with linked fan-speed control.*
 
 <p align="center">
-  <img src="./assets/aircon-thermostat-control-interface.png" alt="Advantage Air thermostat with linked fan-speed control in Apple Home" height="610">
+  <img src="./assets/aircon-thermostat-control-interface.png" alt="Advantage Air thermostat with linked fan-speed control in Apple Home" width="32.50%">
 </p>
 
 ### Zone Control
@@ -69,9 +69,9 @@ Supported Things can be individually excluded using **Disable Thing**. Garage do
 *With temperature sensors and without temperature sensors.*
 
 <p align="left">
-  <img src="./assets/zone-with-sensors.png" alt="Zone control with temperature sensors" height="610">
-  <img src="./assets/zone-without-sensors.png" alt="Sensorless percentage-based zone control" height="610">
-  <img src="./assets/zone-percentage-control.png" alt="Adjustable percentage zone in Apple Home" height="610">
+  <img src="./assets/zone-with-sensors.png" alt="Zone control with temperature sensors" width="27.33%">
+  <img src="./assets/zone-without-sensors.png" alt="Sensorless percentage-based zone control" width="27.59%">
+  <img src="./assets/zone-percentage-control.png" alt="Adjustable percentage zone in Apple Home" width="29.88%">
 </p>
 
 #### Optional Zone Layouts
@@ -100,8 +100,8 @@ Save settings and restart the Advantage Air child bridge (or Homebridge if not u
 *Grouped MyZone selection and the native countdown timer.*
 
 <p align="left">
-  <img src="./assets/aircon-myzone-overview.png" alt="Grouped MyZone selection switches in Apple Home" height="610">
-  <img src="./assets/aircon-timer-control.png" alt="Native air conditioning timer with adjustable duration" height="610">
+  <img src="./assets/aircon-myzone-overview.png" alt="Grouped MyZone selection switches in Apple Home" width="29.90%">
+  <img src="./assets/aircon-timer-control.png" alt="Native air conditioning timer with adjustable duration" width="29.90%">
 </p>
 
 ### MyPlace Lighting
@@ -109,9 +109,9 @@ Save settings and restart the Advantage Air child bridge (or Homebridge if not u
 *Individual relay lights (On/Off) and dimmer lights (Brightness).*
 
 <p align="left">
-  <img src="./assets/myplace-lights-overview.png" alt="MyPlace lighting accessories in Apple Home" height="610">
-  <img src="./assets/myplace-dimmer-light-control.png" alt="MyPlace dimmer light control at 35%" height="610">
-  <img src="./assets/myplace-relay-light-control.png" alt="MyPlace relay light switched on" height="610">
+  <img src="./assets/myplace-lights-overview.png" alt="MyPlace lighting accessories in Apple Home" width="29.88%">
+  <img src="./assets/myplace-dimmer-light-control.png" alt="MyPlace dimmer light control at 35%" width="29.89%">
+  <img src="./assets/myplace-relay-light-control.png" alt="MyPlace relay light switched on" width="29.89%">
 </p>
 
 ### MyPlace Garage Doors and Gates
@@ -119,9 +119,9 @@ Save settings and restart the Advantage Air child bridge (or Homebridge if not u
 *Native garage door controls for supported garage doors and gates. Both can be individually inverted where required.*
 
 <p align="left">
-  <img src="./assets/myplace-garage-gate-overview.png" alt="Driveway gate open and garage door closed in Apple Home" height="610">
-  <img src="./assets/myplace-gate-control.png" alt="Driveway gate control showing closed" height="610">
-  <img src="./assets/myplace-garage-control.png" alt="Garage door control showing closed" height="610">
+  <img src="./assets/myplace-garage-gate-overview.png" alt="Driveway gate open and garage door closed in Apple Home" width="29.88%">
+  <img src="./assets/myplace-gate-control.png" alt="Driveway gate control showing closed" width="29.90%">
+  <img src="./assets/myplace-garage-control.png" alt="Garage door control showing closed" width="29.90%">
 </p>
 
 ### MyPlace Blinds
@@ -129,8 +129,8 @@ Save settings and restart the Advantage Air child bridge (or Homebridge if not u
 *Native window covering controls with open and closed endpoints. Intermediate positions and physical movement feedback are not supported.*
 
 <p align="left">
-  <img src="./assets/myplace-blind-closed.png" alt="Bedroom blind closed in Apple Home" height="610">
-  <img src="./assets/myplace-blind-open.png" alt="Living room blind open in Apple Home" height="610">
+  <img src="./assets/myplace-blind-closed.png" alt="Bedroom blind closed in Apple Home" width="29.88%">
+  <img src="./assets/myplace-blind-open.png" alt="Living room blind open in Apple Home" width="29.88%">
 </p>
 
 ### MyPlace General-Purpose Relays
@@ -138,9 +138,9 @@ Save settings and restart the Advantage Air child bridge (or Homebridge if not u
 *General-purpose relays are exposed as native Switch services. Use the **Display As** option in Apple Home accessory settings to display a relay as a Light or Fan where appropriate, without changing the plugin configuration. Control remains binary On/Off; changing the display does not add dimming or speed control.*
 
 <p align="left">
-  <img src="./assets/myplace-relay-overview.png" alt="Both general-purpose relays on, displayed as a light and a fan" height="610">
-  <img src="./assets/myplace-relay-light.png" alt="General Relay 1 displayed as a light and switched on" height="610">
-  <img src="./assets/myplace-relay-fan.png" alt="General Relay 2 displayed as a fan and switched on" height="610">
+  <img src="./assets/myplace-relay-overview.png" alt="Both general-purpose relays on, displayed as a light and a fan" width="29.88%">
+  <img src="./assets/myplace-relay-light.png" alt="General Relay 1 displayed as a light and switched on" width="29.88%">
+  <img src="./assets/myplace-relay-fan.png" alt="General Relay 2 displayed as a fan and switched on" width="29.90%">
 </p>
 
 ## Installation
