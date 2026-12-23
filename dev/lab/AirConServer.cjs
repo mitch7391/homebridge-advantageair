@@ -317,6 +317,32 @@ const requestListener = function (req, res)
          ended = false;
          break;
       }
+      case "/setThings":
+      {
+         // Synthetic lighting, blind and relay endpoint contract: one keyed record, no implicit endpoint fallback.
+         try {
+            if (req.method !== 'GET' || stack_g.length === 0) throw new Error('Invalid request');
+            const body = JSON.parse(url.parse(req.url, true).query.json);
+            if (!body || Array.isArray(body) || typeof body !== 'object' || Object.keys(body).length !== 1) throw new Error('Invalid payload');
+            const id = Object.keys(body)[0];
+            const update = body[id];
+            const record = stack_g[0].myAirData.myThings?.things?.[id];
+            if (!/^[a-zA-Z0-9_-]{1,64}$/.test(id) || !update || Array.isArray(update)
+               || Object.keys(update).sort().join(',') !== 'id,value' || update.id !== id || record?.id !== id
+               || ![1, 2, 4, 5, 8].includes(record.channelDipState) || !Number.isInteger(update.value)
+               || update.value < 0 || update.value > 100
+               || ([1, 2, 4, 8].includes(record.channelDipState) && ![0, 100].includes(update.value))) throw new Error('Invalid lighting command');
+            console.log('/setThings ' + id + ([1, 2, 8].includes(record.channelDipState)
+               ? ' endpoint ' + update.value : ' value ' + update.value + '%'));
+            record.value = update.value;
+            stack_g[0].getSystemData = JSON.stringify(stack_g[0].myAirData);
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            return res.end(JSON.stringify({ ack: true }));
+         } catch {
+            res.writeHead(400, { 'Content-Type': 'application/json' });
+            return res.end(JSON.stringify({ ack: false, reason: 'Invalid synthetic lighting command' }));
+         }
+      }
       case "/setThing":
       {
          log( `SERVER: Doing setThing` );
@@ -790,19 +816,14 @@ const requestListener = function (req, res)
                }
             } else if (setThingInProgress == true )
             {
-               // log( `In json before, value: ${value}` );
-
-               // Sets do not have .myThings at the beginning. Add it.
-               value="{myThings:{things:" + value + "}}";
-
-               // Parsing {id:{"6801801", value:0}" }
-               //The first replace changes the last key/value pair
-               //The second replace changes the keys
-               quotedValues=value.replace(/(\{|,)\s*(.+?)\s*:/g, '$1"$2":');
-               // log( `In json after, value: ${quotedValues}` );
-
-               // Parse the given jqPath, to a json object
-               let setStatementObj = JSON.parse( quotedValues );
+               // Native v4 sends strict JSON. Preserve the legacy unquoted form too.
+               let thing;
+               try {
+                  thing = JSON.parse(value);
+               } catch {
+                  thing = JSON.parse(value.replace(/(\{|,)\s*(.+?)\s*:/g, '$1"$2":'));
+               }
+               let setStatementObj = { myThings: { things: thing } };
 
                if ( setStatementObj.result == false )
                {
@@ -823,14 +844,15 @@ const requestListener = function (req, res)
                {
                   if ( record.myAirData.myThings.things )
                   {
-                     if ( record.myAirData.myThings.things[ id ] )
+                     const target = record.myAirData.myThings.things[ id ];
+                     if ( target && target.id === id && [3, 10].includes(target.channelDipState) )
                      {
-                        record.myAirData.myThings.things[ id ].value = newValue;
+                        target.value = newValue;
                      } else
                      {
                         log( `unhandled setThing id: "${id}"` );
                         keyMatch = false;
-                        keyNotFound = `id "${id}"`;
+                        keyNotFound = "Garage or gate";
                         //process.exit( 1 );
                      }
                   }

@@ -7,7 +7,7 @@ import { fileURLToPath, URL } from 'node:url';
 export function assertBetaPackage(manifest) {
   assert.equal(manifest.name, 'homebridge-advantageair');
   assert.match(manifest.version, /^4\.0\.0-beta\.(0|[1-9]\d*)$/, 'Expected an explicit v4 Beta 1-series prerelease.');
-  assert.equal(typeof manifest.private, 'boolean', 'Keep private explicit: true until separately approved for release.');
+  assert.equal(typeof manifest.private, 'boolean', 'Declare private explicitly. The v4-beta branch retains false and publication requires separate approval.');
   assert.equal(manifest.publishConfig?.tag, 'beta', 'The default publication tag must be beta.');
   assert.equal(manifest.publishConfig?.registry, 'https://registry.npmjs.org/', 'Unexpected publication registry.');
 }

@@ -1,3 +1,10 @@
+import { acceptBlindTarget, eligibleThingBlind, planThingBlind } from './thingBlindCommand.js';
+import type { BlindTarget } from './thingBlindCommand.js';
+import { acceptRelayTarget, eligibleThingRelay, planThingRelay } from './thingRelayCommand.js';
+import type { RelayTarget } from './thingRelayCommand.js';
+import { eligibleThingLight, planThingLight } from './thingLightCommand.js';
+import { eligibleThing, planThing, denyThingCommands, ThingCommandError } from './thingCommand.js';
+import type { ThingCommandPolicy, ThingEndpoint } from './thingCommand.js';
 import { observeLights, lightBrightness, LightCommandError } from './lightCommand.js';
 import { nativeTimer, planTimer, timerDuration, timerMatches } from './timerCommand.js';
 import type { TimerField } from './timerCommand.js';
@@ -17,10 +24,14 @@ import { temperatureConfirmation } from './thermostatPatch.js';
 import type { ThermostatPatch } from './thermostatPatch.js';
 import type { ThermostatMode } from '../accessories/legacyState.js';
 import { fanSpeedPercentage, thermostatCurrentTemperature, thermostatTargetMode, thermostatTargetTemperature, zoneIsOpen } from '../accessories/legacyState.js';
-import { ControllerBusyError } from './systemData.js';
-import { AirconCommandRejectedError } from './advantageAirClient.js';
+import { ControllerBusyError, validateSystemData } from './systemData.js';
+import { AirconCommandRejectedError, TransientControllerReadError } from './advantageAirClient.js';
 
 export interface ControllerClient {
+  requestThingRelay?(id: string, value: ThingEndpoint, signal?: AbortSignal): Promise<unknown>;
+  requestThingBlind?(id: string, value: ThingEndpoint, signal?: AbortSignal): Promise<unknown>;
+  requestThingLight?(id: string, value: number, signal?: AbortSignal): Promise<unknown>;
+  requestThing?(id: string, value: ThingEndpoint, signal?: AbortSignal): Promise<unknown>;
   requestLight?(id: string, field: 'state' | 'value', value: boolean | number, signal?: AbortSignal): Promise<unknown>;
   requestTimer?(aircon: string, field: TimerField, minutes: number, signal?: AbortSignal): Promise<unknown>;
   requestMyZoneSelection?(aircon: string, zoneNumber: number, signal?: AbortSignal): Promise<unknown>;
@@ -40,9 +51,11 @@ export type ControllerCommandConfirmation = {
   name: string;
   outcome: 'confirmed' | 'unchanged';
   superseded: boolean;
-} & Request;
+} & Exclude<Request, { kind: 'thing' | 'thingBlind' | 'thingRelay' }>;
 
-type Request = { kind: 'lightOn'; on: boolean }
+type Request = { kind: 'thingBlind'; accepted: BlindTarget } | { kind: 'thingLight'; value: number; capability: 'relay' | 'dimmer' }
+  | { kind: 'thingRelay'; accepted: RelayTarget }
+  | { kind: 'thing'; on: boolean; raw: ThingEndpoint } | { kind: 'lightOn'; on: boolean }
   | { kind: 'lightBrightness'; brightness: number }
   | { kind: 'timer'; active: boolean; seconds: number; replace: boolean }
   | { kind: 'zone'; on: boolean; percentageOnly?: boolean }
@@ -53,18 +66,22 @@ type Request = { kind: 'lightOn'; on: boolean }
   | { kind: 'fan'; percentage: number }
   | { kind: 'myZone'; zoneIdentity: string; zoneName: string };
 
-type ExecutionPlan = { kind: 'unchanged' } | {
+type ExecutionPlan = { validate?: () => void } & ({ kind: 'unchanged' } | {
   kind: 'command';
+  ambiguousMatchInsufficient?: boolean;
   send: (signal: AbortSignal) => Promise<unknown>;
   matches: (data: SystemData) => boolean;
-};
+});
 
 type Intent = Request & {
   identity: string;
   key: string;
   generation: number;
   name: string;
+  admittedAt: number;
   expires: number;
+  selectedAt?: number;
+  dispatched?: boolean;
   finished: boolean;
   timer: ReturnType<typeof setTimeout>;
 };
@@ -76,8 +93,9 @@ export class ControllerCoordinator {
   private stopped = false;
   private running = false;
   private timer?: ReturnType<typeof setTimeout>;
-  private operation?: AbortController;
+  private readonly operations = new Set<AbortController>();
   private generation = 0;
+  private executing?: Intent;
   private readonly queued = new Map<string, Intent>();
   private readonly desired = new Map<string, Intent>();
   private readonly faults = new Set<string>();
@@ -90,6 +108,7 @@ export class ControllerCoordinator {
     private readonly onConfirmation?: (event: ControllerCommandConfirmation) => void,
     private readonly onSending?: (name: string, target: string) => void,
     private readonly onMyZoneProgress?: (event: MyZoneProgress) => void,
+    private readonly thingPolicy: ThingCommandPolicy = denyThingCommands,
   ) {}
 
   start(): void {
@@ -102,13 +121,131 @@ export class ControllerCoordinator {
 
   stop(): void {
     this.stopped = true;
+    this.executing = undefined;
     clearTimeout(this.timer);
-    this.operation?.abort();
+    for (const operation of this.operations) {
+      operation.abort();
+    }
     for (const intent of this.desired.values()) {
       clearTimeout(intent.timer);
     }
     this.desired.clear();
     this.queued.clear();
+  }
+
+  readThingRelay(identity: string, target = false): boolean {
+    this.available();
+    const key = this.key(identity, 'thingRelay');
+    if (this.faults.has(key)) {
+      throw new ThingCommandError('Relay command could not be confirmed.');
+    }
+    const pending = this.desired.get(key);
+    if (target && pending?.kind === 'thingRelay') {
+      planThingRelay(this.state, pending.accepted, this.thingPolicy);
+      return pending.accepted.on;
+    }
+    return eligibleThingRelay(this.state, identity, this.thingPolicy).on;
+  }
+
+  requestThingRelay(identity: string, on: boolean): void {
+    this.available();
+    if (!this.client.requestThingRelay) {
+      throw new ThingCommandError('Relay transport unavailable.');
+    }
+    const accepted = acceptRelayTarget(this.state, identity, on, this.thingPolicy);
+    this.admit(identity, accepted.name, { kind: 'thingRelay', accepted });
+  }
+
+  readThingBlind(identity: string, target = false): ThingEndpoint {
+    this.available();
+    const key = this.key(identity, 'thingBlind');
+    if (this.faults.has(key)) {
+      throw new ThingCommandError('Blind command could not be confirmed.');
+    }
+    const pending = this.desired.get(key);
+    if (target && pending?.kind === 'thingBlind') {
+      planThingBlind(this.state, pending.accepted, this.thingPolicy);
+      return pending.accepted.logical;
+    }
+    return eligibleThingBlind(this.state, identity, this.thingPolicy).logical;
+  }
+
+  requestThingBlind(identity: string, endpoint: ThingEndpoint): void {
+    this.available();
+    if (!this.client.requestThingBlind) {
+      throw new ThingCommandError('Blind transport unavailable.');
+    }
+    const accepted = acceptBlindTarget(this.state, identity, endpoint, this.thingPolicy);
+    this.admit(identity, accepted.name, { kind: 'thingBlind', accepted });
+  }
+
+  readThing(identity: string, target = false): boolean {
+    this.available();
+    const thing = eligibleThing(this.state, identity, this.thingPolicy);
+    const key = this.key(identity, 'thing');
+    if (this.faults.has(key)) {
+      throw new ThingCommandError('Thing command could not be confirmed.');
+    }
+    const pending = this.desired.get(key);
+    if (target && pending?.kind === 'thing') {
+      // Revalidate the accepted interpretation even while displaying a pending target.
+      if (planThing(this.state, identity, pending.on, this.thingPolicy).raw !== pending.raw) {
+        throw new ThingCommandError('Thing configuration changed.');
+      }
+      return pending.on;
+    }
+    return thing.value.status === 'valid' && thing.value.logicalValue === 100;
+  }
+
+  requestThing(identity: string, on: boolean): void {
+    this.available();
+    if (!this.client.requestThing) {
+      throw new ThingCommandError('Thing transport unavailable.');
+    }
+    const plan = planThing(this.state, identity, on, this.thingPolicy);
+    this.admit(identity, 'Thing ' + plan.id, { kind: 'thing', on, raw: plan.raw });
+  }
+
+  readThingLight(identity: string, field: 'state' | 'value'): boolean | number {
+    this.available();
+    const light = eligibleThingLight(this.state, identity, this.thingPolicy);
+    if (field === 'value' && light.capability !== 'dimmer') {
+      throw new LightCommandError('Thing is not dimmable.');
+    }
+    const key = this.key(identity, 'thingLight');
+    if (this.faults.has(key)) {
+      throw new LightCommandError('Things lighting command could not be confirmed.');
+    }
+    const pending = this.desired.get(key);
+    if (pending?.kind === 'thingLight') {
+      planThingLight(this.state, identity, pending.value, pending.capability, this.thingPolicy);
+    }
+    const value = pending?.kind === 'thingLight' ? pending.value : light.brightness;
+    return field === 'state' ? value > 0 : value;
+  }
+
+  requestThingLight(identity: string, field: 'state' | 'value', value: boolean | number): void {
+    this.available();
+    const light = eligibleThingLight(this.state, identity, this.thingPolicy);
+    if (!this.client.requestThingLight) {
+      throw new LightCommandError('Things lighting transport unavailable.');
+    }
+    const pending = this.desired.get(this.key(identity, 'thingLight'));
+    let target: number;
+    if (field === 'state' && typeof value === 'boolean') {
+      const executing = this.executing;
+      const dispatched = executing?.kind === 'thingLight' && executing.identity === identity
+        && executing.capability === light.capability && executing.dispatched && !executing.finished ? executing : undefined;
+      const positive = pending?.kind === 'thingLight' && pending.value > 0
+        ? pending.value : dispatched?.value ?? light.brightness;
+      target = value ? (positive > 0 ? positive : 100) : 0;
+    } else if (field === 'value' && light.capability === 'dimmer') {
+      target = lightBrightness(value);
+    } else {
+      throw new LightCommandError('Invalid Things lighting request.');
+    }
+    planThingLight(this.state, identity, target, light.capability, this.thingPolicy);
+    this.admit(identity, light.name, { kind: 'thingLight', value: target, capability: light.capability });
   }
 
   private light(data: SystemData, identity: string) {
@@ -420,7 +557,16 @@ export class ControllerCoordinator {
   private admit(identity: string, name: string, request: Request): void {
     const key = this.key(identity, request.kind);
     const previous = this.desired.get(key);
-    if (previous && ((request.kind === 'lightOn' && previous.kind === 'lightOn' && request.on === previous.on)
+    if (previous && ((request.kind === 'thingBlind' && previous.kind === 'thingBlind'
+      && request.accepted.dip === previous.accepted.dip && request.accepted.inverted === previous.accepted.inverted
+      && request.accepted.logical === previous.accepted.logical && request.accepted.raw === previous.accepted.raw)
+      || (request.kind === 'thingRelay' && previous.kind === 'thingRelay'
+      && request.accepted.on === previous.accepted.on && request.accepted.inverted === previous.accepted.inverted
+      && request.accepted.raw === previous.accepted.raw)
+      || (request.kind === 'thingLight' && previous.kind === 'thingLight'
+      && request.value === previous.value && request.capability === previous.capability)
+      || (request.kind === 'thing' && previous.kind === 'thing' && request.on === previous.on && request.raw === previous.raw)
+      || (request.kind === 'lightOn' && previous.kind === 'lightOn' && request.on === previous.on)
       || (request.kind === 'lightBrightness' && previous.kind === 'lightBrightness' && request.brightness === previous.brightness)
       || (request.kind === 'zone' && previous.kind === 'zone' && request.on === previous.on
       && request.percentageOnly === previous.percentageOnly)
@@ -440,11 +586,12 @@ export class ControllerCoordinator {
     if (previous) {
       clearTimeout(previous.timer);
     }
+    const admittedAt = performance.now();
     const intent: Intent = {
       ...request, identity, key, name, generation: ++this.generation,
-      expires: Date.now() + 30000,
+      admittedAt, expires: admittedAt + 60000,
       finished: false,
-      timer: setTimeout(() => this.expire(intent), 30000),
+      timer: setTimeout(() => this.expire(intent), 60000),
     };
     this.desired.set(key, intent);
     // Map replacement preserves queue position, giving other rooms a turn.
@@ -482,6 +629,58 @@ export class ControllerCoordinator {
   }
 
   private plan(data: SystemData, intent: Intent): ExecutionPlan {
+    if (intent.kind === 'thingRelay') {
+      const fresh = (snapshot: SystemData) => ({ data: snapshot, lastAttemptFailed: false, lastSuccessAt: Date.now() });
+      const plan = planThingRelay(fresh(data), intent.accepted, this.thingPolicy);
+      const validate = () => {
+        planThingRelay(fresh(data), intent.accepted, this.thingPolicy);
+      };
+      return plan.unchanged ? { kind: 'unchanged', validate } : {
+        kind: 'command', validate,
+        send: signal => this.client.requestThingRelay!(plan.id, intent.accepted.raw, signal),
+        matches: current => plan.matches(fresh(current)),
+      };
+    }
+    if (intent.kind === 'thingBlind') {
+      const fresh = (snapshot: SystemData) => ({ data: snapshot, lastAttemptFailed: false, lastSuccessAt: Date.now() });
+      const plan = planThingBlind(fresh(data), intent.accepted, this.thingPolicy);
+      const validate = () => {
+        planThingBlind(fresh(data), intent.accepted, this.thingPolicy);
+      };
+      return plan.unchanged ? { kind: 'unchanged', validate } : {
+        kind: 'command', validate, ambiguousMatchInsufficient: plan.ambiguousMatchInsufficient,
+        send: signal => this.client.requestThingBlind!(plan.id, intent.accepted.raw, signal),
+        matches: current => plan.matches(fresh(current)),
+      };
+    }
+    if (intent.kind === 'thing') {
+      const fresh = (snapshot: SystemData): ControllerPollState => ({ data: snapshot, lastAttemptFailed: false, lastSuccessAt: Date.now() });
+      const plan = planThing(fresh(data), intent.identity, intent.on, this.thingPolicy);
+      const validate = () => {
+        const current = planThing(fresh(data), intent.identity, intent.on, this.thingPolicy);
+        if (current.raw !== intent.raw) {
+          throw new ThingCommandError('Thing configuration changed the accepted endpoint.');
+        }
+      };
+      validate();
+      return plan.unchanged ? { kind: 'unchanged', validate } : {
+        kind: 'command', validate,
+        send: signal => this.client.requestThing!(plan.id, intent.raw, signal),
+        matches: current => plan.matches(fresh(current)),
+      };
+    }
+    if (intent.kind === 'thingLight') {
+      const fresh = (snapshot: SystemData) => ({ data: snapshot, lastAttemptFailed: false, lastSuccessAt: Date.now() });
+      const plan = planThingLight(fresh(data), intent.identity, intent.value, intent.capability, this.thingPolicy);
+      const validate = () => {
+        planThingLight(fresh(data), intent.identity, intent.value, intent.capability, this.thingPolicy);
+      };
+      return plan.unchanged ? { kind: 'unchanged', validate } : {
+        kind: 'command', validate,
+        send: signal => this.client.requestThingLight!(plan.id, intent.value, signal),
+        matches: current => plan.matches(fresh(current)),
+      };
+    }
     if (intent.kind === 'lightOn' || intent.kind === 'lightBrightness') {
       const light = this.light(data, intent.identity);
       const field = intent.kind === 'lightOn' ? 'state' : 'value';
@@ -630,15 +829,23 @@ export class ControllerCoordinator {
   }
 
   private expire(intent: Intent): void {
-    if (this.desired.get(intent.key) !== intent || this.stopped) {
+    if (this.queued.get(intent.key) !== intent || this.desired.get(intent.key) !== intent || this.stopped) {
+      return;
+    }
+    const remaining = intent.expires - performance.now();
+    if (remaining > 0) {
+      intent.timer = setTimeout(() => this.expire(intent), remaining);
       return;
     }
     this.queued.delete(intent.key);
-    this.fail(intent, 'The accepted controller request expired before completion.');
+    this.fail(intent, 'The accepted controller request expired before dispatch.');
   }
 
   private finish(intent: Intent): void {
     intent.finished = true;
+    if (this.executing === intent) {
+      this.executing = undefined;
+    }
     if (this.desired.get(intent.key) === intent) {
       clearTimeout(intent.timer);
       this.desired.delete(intent.key);
@@ -653,18 +860,32 @@ export class ControllerCoordinator {
     const superseded = this.desired.get(intent.key) !== intent;
     this.finish(intent);
     try {
-      const request: Request = intent.kind === 'lightOn' ? { kind: 'lightOn', on: intent.on }
-        : intent.kind === 'lightBrightness' ? { kind: 'lightBrightness', brightness: intent.brightness }
-          : intent.kind === 'timer'
-            ? { kind: 'timer', active: intent.active, seconds: intent.seconds, replace: intent.replace }
-            : intent.kind === 'zone' ? { kind: 'zone', on: intent.on }
-              : intent.kind === 'percentage' ? { kind: 'percentage', percentage: intent.percentage }
-                : intent.kind === 'modeFan' ? { kind: 'modeFan', mode: intent.mode, on: intent.on }
-                  : intent.kind === 'mode' ? { kind: 'mode', mode: intent.mode }
-                    : intent.kind === 'fan' ? { kind: 'fan', percentage: intent.percentage }
-                      : intent.kind === 'myZone'
-                        ? { kind: 'myZone', zoneIdentity: intent.zoneIdentity, zoneName: intent.zoneName }
-                        : { kind: 'temperature', temperature: intent.temperature };
+      if (intent.kind === 'thingBlind') {
+        this.thingPolicy.onBlindConfirmation?.({ identity: intent.identity, endpoint: intent.accepted.logical, outcome, superseded });
+        return;
+      }
+      if (intent.kind === 'thingRelay') {
+        this.thingPolicy.onRelayConfirmation?.({ identity: intent.identity, on: intent.accepted.on, outcome, superseded });
+        return;
+      }
+      if (intent.kind === 'thing') {
+        this.thingPolicy.onConfirmation?.({ identity: intent.identity, on: intent.on, outcome, superseded });
+        return;
+      }
+      const request: Exclude<Request, { kind: 'thing' | 'thingBlind' | 'thingRelay' }> = intent.kind === 'thingLight'
+        ? { kind: 'thingLight', value: intent.value, capability: intent.capability }
+        : intent.kind === 'lightOn' ? { kind: 'lightOn', on: intent.on }
+          : intent.kind === 'lightBrightness' ? { kind: 'lightBrightness', brightness: intent.brightness }
+            : intent.kind === 'timer'
+              ? { kind: 'timer', active: intent.active, seconds: intent.seconds, replace: intent.replace }
+              : intent.kind === 'zone' ? { kind: 'zone', on: intent.on }
+                : intent.kind === 'percentage' ? { kind: 'percentage', percentage: intent.percentage }
+                  : intent.kind === 'modeFan' ? { kind: 'modeFan', mode: intent.mode, on: intent.on }
+                    : intent.kind === 'mode' ? { kind: 'mode', mode: intent.mode }
+                      : intent.kind === 'fan' ? { kind: 'fan', percentage: intent.percentage }
+                        : intent.kind === 'myZone'
+                          ? { kind: 'myZone', zoneIdentity: intent.zoneIdentity, zoneName: intent.zoneName }
+                          : { kind: 'temperature', temperature: intent.temperature };
       this.onConfirmation?.({ ...request, name: intent.name, outcome, superseded });
     } catch {
       // Logging must not turn a confirmed command into a failure.
@@ -672,15 +893,21 @@ export class ControllerCoordinator {
   }
 
   private describe(intent: Intent): string {
-    return intent.kind === 'lightOn' ? (intent.on ? 'On' : 'Off')
-      : intent.kind === 'lightBrightness' ? 'brightness ' + intent.brightness + '%'
-        : intent.kind === 'timer' ? (intent.active ? 'timer ' + intent.seconds / 60 + ' minutes' : 'timer cancelled')
-          : intent.kind === 'zone' ? (intent.on ? 'Open' : 'Closed')
-            : intent.kind === 'percentage' ? 'zone percentage ' + intent.percentage + '%'
-              : intent.kind === 'modeFan' ? (intent.mode === 'vent' ? 'Ventilation' : 'Dry Mode') + (intent.on ? ' On' : ' Off')
-                : intent.kind === 'fan' ? 'fan speed ' + (intent.percentage === 100 ? 'Auto Mode' : fanSetting(intent.percentage).fan)
-                  : intent.kind === 'myZone' ? 'MyZone ' + intent.zoneName
-                    : intent.kind === 'mode' ? 'mode ' + intent.mode : 'target temperature ' + intent.temperature + ' °C';
+    if (intent.kind === 'thingRelay') {
+      return 'controller-reported endpoint ' + (intent.accepted.on ? 'On' : 'Off');
+    }
+    return intent.kind === 'thingBlind' ? 'controller endpoint ' + intent.accepted.logical
+      : intent.kind === 'thingLight' ? 'light level ' + intent.value + '%'
+        : intent.kind === 'thing' ? 'controller-reported endpoint ' + (intent.on ? 'On' : 'Off')
+          : intent.kind === 'lightOn' ? (intent.on ? 'On' : 'Off')
+            : intent.kind === 'lightBrightness' ? 'brightness ' + intent.brightness + '%'
+              : intent.kind === 'timer' ? (intent.active ? 'timer ' + intent.seconds / 60 + ' minutes' : 'timer cancelled')
+                : intent.kind === 'zone' ? (intent.on ? 'Open' : 'Closed')
+                  : intent.kind === 'percentage' ? 'zone percentage ' + intent.percentage + '%'
+                    : intent.kind === 'modeFan' ? (intent.mode === 'vent' ? 'Ventilation' : 'Dry Mode') + (intent.on ? ' On' : ' Off')
+                      : intent.kind === 'fan' ? 'fan speed ' + (intent.percentage === 100 ? 'Auto Mode' : fanSetting(intent.percentage).fan)
+                        : intent.kind === 'myZone' ? 'MyZone ' + intent.zoneName
+                          : intent.kind === 'mode' ? 'mode ' + intent.mode : 'target temperature ' + intent.temperature + ' °C';
   }
 
   private fail(intent: Intent, reason: string): void {
@@ -692,10 +919,11 @@ export class ControllerCoordinator {
     }
     this.finish(intent);
     try {
-      const control = intent.kind === 'lightOn' || intent.kind === 'lightBrightness' ? 'Light'
-        : intent.kind === 'timer' ? 'Timer' : intent.kind === 'zone' || intent.kind === 'percentage' ? 'Zone'
-          : intent.kind === 'myZone' ? 'MyZone'
-            : intent.kind === 'fan' || intent.kind === 'modeFan' ? 'Fan' : 'Thermostat';
+      const control = intent.kind === 'thingRelay' ? 'Relay' : intent.kind === 'thingBlind' ? 'Blind' : intent.kind === 'thing' ? 'Thing'
+        : intent.kind === 'thingLight' || intent.kind === 'lightOn' || intent.kind === 'lightBrightness' ? 'Light'
+          : intent.kind === 'timer' ? 'Timer' : intent.kind === 'zone' || intent.kind === 'percentage' ? 'Zone'
+            : intent.kind === 'myZone' ? 'MyZone'
+              : intent.kind === 'fan' || intent.kind === 'modeFan' ? 'Fan' : 'Thermostat';
       this.warn(`${control} command failed for "${intent.name}" (${this.describe(intent)}): ${reason}`);
     } catch {
       // A logging callback must not interrupt cleanup or queued work.
@@ -713,9 +941,25 @@ export class ControllerCoordinator {
       }
       while (!this.stopped && this.queued.size > 0) {
         const intent = this.queued.values().next().value!;
+        if (this.desired.get(intent.key) !== intent || intent.finished) {
+          this.queued.delete(intent.key);
+          continue;
+        }
+        const selectedAt = performance.now();
+        if (selectedAt >= intent.expires) {
+          this.expire(intent);
+          continue;
+        }
         this.queued.delete(intent.key);
-        if (this.desired.get(intent.key) === intent && Date.now() < intent.expires) {
-          await this.execute(intent);
+        if (this.desired.get(intent.key) === intent && !intent.finished) {
+          intent.selectedAt = selectedAt;
+          clearTimeout(intent.timer);
+          this.executing = intent;
+          try {
+            await this.execute(intent);
+          } finally {
+            this.executing = undefined;
+          }
         }
       }
     } finally {
@@ -728,9 +972,9 @@ export class ControllerCoordinator {
 
   private async poll(): Promise<void> {
     try {
-      await this.bounded(10000, async signal => {
+      await this.bounded(performance.now() + 10000, async (signal, check) => {
         const data = await this.readWhenReady(() => this.client.getSystemData(signal), signal);
-        signal.throwIfAborted();
+        check();
         if (data) {
           this.observe(data);
         }
@@ -743,82 +987,67 @@ export class ControllerCoordinator {
     }
   }
 
-  /** One ordered operation within the existing controller queue and total execution budget. */
+  /** Ordered MyZone steps share a finite operation budget; confirmed progress is never rolled back. */
   private async executeMyZone(intent: Extract<Intent, { kind: 'myZone' }>): Promise<void> {
     let sent = false;
+    let unresolved = false;
     let number: number | undefined;
     let step: MyZoneStep = 'open';
     const completed: MyZoneStep[] = [];
-
+    const deadline = Math.min(intent.selectedAt! + 60000, intent.admittedAt + 120000);
     const progress = (outcome: MyZoneProgress['outcome'], reason?: string) => {
       if (this.stopped || intent.finished) {
         return;
       }
       try {
-        this.onMyZoneProgress?.({
-          name: intent.name, zoneName: intent.zoneName, step, outcome, reason,
-        });
+        this.onMyZoneProgress?.({ name: intent.name, zoneName: intent.zoneName, step, outcome, reason });
       } catch {
         // Progress observers cannot affect physical execution.
       }
     };
-
     try {
-      await this.bounded(Math.min(15000, intent.expires - Date.now()), async signal => {
-        const live = () => {
-          signal.throwIfAborted();
-          if (this.stopped || intent.finished || Date.now() >= intent.expires) {
-            throw new MyZoneCommandError('The MyZone request expired before completion.');
-          }
-        };
-        const snapshot = async () => {
-          const data = await this.readWhenReady(() => this.client.getFreshSystemData(signal), signal,
-            () => !intent.finished && (sent || this.desired.get(intent.key) === intent));
+      await this.bounded(deadline, async (operationSignal, live) => {
+        const snapshot = (data: SystemData) => {
           live();
-          if (!data) {
-            return;
-          }
-          // Publish observations before checking whether they confirm our request.
-          // A partial outcome or changed reference must never restore an older snapshot.
           this.observe(data);
           live();
           const aircon = this.aircon(data, intent.identity);
           const zone = this.locate(data, intent.zoneIdentity);
           if (zone.airconKey !== aircon.device.airconKey) {
-            throw new MyZoneCommandError('The requested MyZone changed air conditioner.');
+            throw new MyZoneCommandError('The requested zone no longer belongs to this air conditioner.');
           }
           const plan = planMyZoneSelection(aircon.data, zone.zoneKey);
-          if (sent && plan.zoneNumber !== number) {
-            throw new MyZoneCommandError('The requested MyZone number changed after dispatch.');
+          if (sent && number !== plan.zoneNumber) {
+            throw new MyZoneCommandError('The requested zone number changed after dispatch.');
           }
           return { aircon, zone, plan };
         };
-
-        for (const next of ['open', 'select', 'target'] as const) {
-          step = next;
-          const before = await snapshot();
+        for (step of ['open', 'select', 'target'] as const) {
           live();
-          if (!before) {
+          const preflightDeadline = Math.min(performance.now() + 10000, deadline);
+          const before = await this.bounded(preflightDeadline, async (signal, check) => {
+            const data = await this.readWhenReady(() => this.client.getFreshSystemData(signal), signal,
+              () => sent || (!intent.finished && this.desired.get(intent.key) === intent));
+            check();
+            return data ? snapshot(data) : undefined;
+          }, operationSignal, 'MyZone preflight');
+          live();
+          if (!before || (!sent && this.desired.get(intent.key) !== intent)) {
+            this.finish(intent);
             return;
           }
-          if (!sent && this.desired.get(intent.key) !== intent) {
-            return;
-          }
-
           if (step !== 'open' && !before.plan.open) {
             throw new MyZoneCommandError('The requested zone is no longer open; it will not be reopened automatically.');
           }
           if (step === 'target' && !before.plan.selected) {
             throw new MyZoneCommandError('The reference zone changed before target synchronization.');
           }
-
           const needed = step === 'open' ? !before.plan.open
             : step === 'select' ? !before.plan.selected : !before.plan.targetMatches;
           if (!needed) {
             progress('unchanged');
             continue;
           }
-
           const target = before.plan.temperature;
           number = before.plan.zoneNumber;
           try {
@@ -827,61 +1056,75 @@ export class ControllerCoordinator {
             // Logging must not prevent dispatch.
           }
           live();
-          sent = true;
-          try {
-            if (step === 'open') {
-              await this.client.requestZoneState(before.zone.airconKey, before.zone.zoneKey, 'open', signal);
-            } else if (step === 'select') {
-              await this.client.requestMyZoneSelection!(before.aircon.device.airconKey, number, signal);
-            } else {
-              await this.client.requestMyZoneTarget!(before.aircon.device.airconKey, target, signal);
-            }
-          } catch (error) {
-            if (error instanceof AirconCommandRejectedError) {
-              throw new MyZoneCommandError('Controller explicitly rejected this step.');
-            }
-            // Delivery is ambiguous. This step is never resent; reconcile by reading.
+          if (!sent && this.desired.get(intent.key) !== intent) {
+            this.finish(intent);
+            return;
           }
-          live();
-
-          while (true) {
-            await this.wait(signal);
-            let after: Awaited<ReturnType<typeof snapshot>>;
-            try {
-              after = await snapshot();
-            } catch (error) {
-              live();
-              if (error instanceof ControllerBusyError) {
-                continue;
-              }
-              if (error instanceof ZoneCommandError || error instanceof ThermostatCommandError) {
-                throw error;
-              }
-              throw new MyZoneCommandError('Controller data could not be read while confirming this step.');
-            }
-            live();
-            if (!after) {
+          const attemptedAt = performance.now();
+          if (attemptedAt >= preflightDeadline || deadline - attemptedAt < 30000) {
+            throw new MyZoneCommandError('Insufficient time remains to validate and reserve full confirmation for the next step.');
+          }
+          await this.bounded(attemptedAt + 30000, async (signal, check) => {
+            check();
+            // A replacement can arrive between phase creation and this callback.
+            if (!sent && this.desired.get(intent.key) !== intent) {
+              this.finish(intent);
               return;
             }
-            if (step === 'target' && after.plan.temperature !== target) {
-              throw new MyZoneCommandError('The selected zone target changed during target synchronization.');
+            if (performance.now() >= preflightDeadline || deadline - performance.now() < 30000) {
+              throw new MyZoneCommandError('Insufficient time remains to validate and reserve full confirmation for the next step.');
             }
-
-            const matches = step === 'open' ? after.plan.open
-              : step === 'select' ? after.plan.open && after.plan.selected
-                : after.plan.open && after.plan.selected && after.aircon.data.info.setTemp === target;
-            if (matches) {
-              completed.push(step);
-              progress('confirmed');
-              break;
+            sent = true;
+            unresolved = true;
+            try {
+              if (step === 'open') {
+                await this.client.requestZoneState(before.zone.airconKey, before.zone.zoneKey, 'open', signal);
+              } else if (step === 'select') {
+                await this.client.requestMyZoneSelection!(before.aircon.device.airconKey, number!, signal);
+              } else {
+                await this.client.requestMyZoneTarget!(before.aircon.device.airconKey, target, signal);
+              }
+            } catch (error) {
+              if (error instanceof AirconCommandRejectedError) {
+                unresolved = false;
+                throw new MyZoneCommandError('Controller explicitly rejected this step.');
+              }
+              // Delivery is ambiguous. This step is never resent.
             }
+            check();
+            while (true) {
+              await this.wait(signal);
+              const data = await this.readConfirmation(signal);
+              check();
+              const after = snapshot(data);
+              if (step === 'target' && after.plan.temperature !== target) {
+                throw new MyZoneCommandError('The selected zone target changed during target synchronization.');
+              }
+              const matches = step === 'open' ? after.plan.open
+                : step === 'select' ? after.plan.open && after.plan.selected
+                  : after.plan.open && after.plan.selected && after.aircon.data.info.setTemp === target;
+              check();
+              if (matches) {
+                unresolved = false;
+                completed.push(step);
+                progress('confirmed');
+                return;
+              }
+            }
+          }, operationSignal, 'MyZone confirmation');
+          if (intent.finished) {
+            return;
           }
         }
         live();
         this.confirm(intent, sent ? 'confirmed' : 'unchanged');
-      });
+      }, undefined, 'MyZone operation');
     } catch (error) {
       if (this.stopped) {
+        return;
+      }
+      if (!sent && this.desired.get(intent.key) !== intent) {
+        this.finish(intent);
         return;
       }
       const reason = error instanceof ZoneCommandError || error instanceof ThermostatCommandError
@@ -889,12 +1132,8 @@ export class ControllerCoordinator {
       progress('failed', reason);
       const partial = completed.length > 0 ? ' Earlier confirmed steps: ' + completed.join(', ') + '.' : '';
       this.fail(intent, step + ' step failed: ' + reason + partial + ' Observed state retained; no rollback attempted.');
-      if (sent) {
-        // Preserve the existing policy after an unreconciled physical write.
-        for (const queued of this.queued.values()) {
-          this.fail(queued, 'Cancelled because a preceding controller command could not be confirmed.');
-        }
-        this.queued.clear();
+      if (unresolved) {
+        this.cancelUnresolved();
       }
     }
   }
@@ -905,79 +1144,135 @@ export class ControllerCoordinator {
       return;
     }
     let sent = false;
+    let unresolved = false;
+    const deadline = intent.admittedAt + 100000;
     try {
-      await this.bounded(Math.min(15000, intent.expires - Date.now()), async signal => {
-        const data = await this.readWhenReady(() => this.client.getFreshSystemData(signal), signal,
-          () => !intent.finished && this.desired.get(intent.key) === intent);
-        signal.throwIfAborted();
-        if (!data) {
+      await this.bounded(deadline, async (operationSignal, live) => {
+        const preflightDeadline = intent.selectedAt! + 10000;
+        const plan = await this.bounded(preflightDeadline, async (signal, check) => {
+          const data = await this.readWhenReady(() => this.client.getFreshSystemData(signal), signal,
+            () => !intent.finished && this.desired.get(intent.key) === intent);
+          check();
+          if (!data) {
+            return;
+          }
+          this.observe(data);
+          return this.plan(data, intent);
+        }, operationSignal, 'Preflight');
+        live();
+        if (!plan || this.desired.get(intent.key) !== intent) {
+          this.finish(intent);
           return;
         }
-        this.observe(data);
-        const plan = this.plan(data, intent);
-        // A newer unsent intent replaces this one even during preflight.
-        if (this.desired.get(intent.key) !== intent) {
-          return;
-        }
+        plan.validate?.();
+        live();
         if (plan.kind === 'unchanged') {
           this.confirm(intent, 'unchanged');
           return;
         }
-        signal.throwIfAborted();
         try {
           this.onSending?.(intent.name, this.describe(intent));
         } catch {
           // Logging must not interrupt physical commands.
         }
-        signal.throwIfAborted();
-        sent = true;
-        // A failed/ambiguous transport must never result in resending the write.
-        try {
-          await plan.send(signal);
-        } catch (error) {
-          if (error instanceof AirconCommandRejectedError) {
-            throw new ZoneCommandError('Controller rejected the command.');
-          }
-          // Delivery is ambiguous. Reconcile by reading; never resend.
+        live();
+        if (this.desired.get(intent.key) !== intent) {
+          this.finish(intent);
+          return;
         }
-        signal.throwIfAborted();
-        while (true) {
-          await this.wait(signal);
-          let current: SystemData;
-          try {
-            current = await this.client.getFreshSystemData(signal);
-          } catch (error) {
-            signal.throwIfAborted();
-            if (error instanceof ControllerBusyError) {
-              continue;
-            }
-            throw new ZoneCommandError('Controller data could not be read while confirming the command.');
-          }
-          signal.throwIfAborted();
-          const matches = plan.matches(current);
-          this.observe(current);
-          if (matches) {
-            this.confirm(intent, 'confirmed');
+        const attemptedAt = performance.now();
+        if (attemptedAt >= preflightDeadline || deadline - attemptedAt < 30000) {
+          throw new ZoneCommandError('Preflight expired before the physical write.');
+        }
+        await this.bounded(attemptedAt + 30000, async (signal, check) => {
+          check();
+          if (this.desired.get(intent.key) !== intent) {
+            this.finish(intent);
             return;
           }
-        }
-      });
+          if (performance.now() >= preflightDeadline || deadline - performance.now() < 30000) {
+            throw new ZoneCommandError('Preflight expired before the physical write.');
+          }
+          plan.validate?.();
+          check();
+          sent = true;
+          intent.dispatched = true;
+          unresolved = true;
+          let deliveryAmbiguous = false;
+          try {
+            await plan.send(signal);
+          } catch (error) {
+            if (error instanceof AirconCommandRejectedError) {
+              unresolved = false;
+              throw new ZoneCommandError('Controller rejected the command.');
+            }
+            // Delivery is ambiguous. Reconcile by reading; never resend.
+            deliveryAmbiguous = true;
+          }
+          check();
+          while (true) {
+            await this.wait(signal);
+            const current = await this.readConfirmation(signal);
+            check();
+            if (intent.kind === 'thing' || intent.kind === 'thingLight' || intent.kind === 'thingBlind' || intent.kind === 'thingRelay') {
+              validateSystemData(current);
+              this.observe(current);
+              check();
+            }
+            const matches = plan.matches(current);
+            if (intent.kind !== 'thing' && intent.kind !== 'thingLight' && intent.kind !== 'thingBlind' && intent.kind !== 'thingRelay') {
+              this.observe(current);
+            }
+            check();
+            if (matches && !(deliveryAmbiguous && plan.ambiguousMatchInsufficient)) {
+              unresolved = false;
+              this.confirm(intent, 'confirmed');
+              return;
+            }
+          }
+        }, operationSignal, 'Confirmation');
+      }, undefined, 'Controller operation');
     } catch (error) {
       if (this.stopped) {
         return;
       }
+      if (!sent && this.desired.get(intent.key) !== intent) {
+        this.finish(intent);
+        return;
+      }
       this.fail(intent, error instanceof ZoneCommandError || error instanceof ThermostatCommandError || error instanceof ModeFanCommandError
         ? error.message : 'The controller did not confirm the requested state.');
-      if (sent) {
-        // Do not apply dependent intentions after an unreconciled physical write.
-        for (const queued of this.queued.values()) {
-          this.fail(queued, 'Cancelled because a preceding controller command could not be confirmed.');
-        }
-        this.queued.clear();
+      if (unresolved) {
+        this.cancelUnresolved();
       }
     }
   }
 
+  private cancelUnresolved(): void {
+    for (const queued of this.queued.values()) {
+      this.fail(queued, 'Cancelled because a preceding controller command could not be confirmed.');
+    }
+    this.queued.clear();
+  }
+
+  /** Only typed transient read errors are retried; the enclosing phase deadline is never renewed. */
+  private async readConfirmation(signal: AbortSignal): Promise<SystemData> {
+    while (true) {
+      signal.throwIfAborted();
+      try {
+        return await this.client.getFreshSystemData(signal);
+      } catch (error) {
+        signal.throwIfAborted();
+        if (error instanceof ControllerBusyError) {
+          await this.wait(signal);
+        } else if (error instanceof TransientControllerReadError) {
+          await this.wait(signal, 2000);
+        } else {
+          throw new ZoneCommandError('Controller data could not be read while confirming the command.');
+        }
+      }
+    }
+  }
   /** Retry only known busy reads under the caller's existing budget; never retry a write. */
   private async readWhenReady(
     read: () => Promise<SystemData>,
@@ -1006,34 +1301,54 @@ export class ControllerCoordinator {
     }
   }
 
-  private async bounded(ms: number, work: (signal: AbortSignal) => Promise<void>): Promise<void> {
+  private async bounded<T>(
+    deadline: number,
+    work: (signal: AbortSignal, check: () => void) => Promise<T>,
+    parent?: AbortSignal,
+    phase = 'Controller operation',
+  ): Promise<T> {
     const controller = new AbortController();
-    this.operation = controller;
-    const timer = setTimeout(() => controller.abort(), Math.max(0, ms));
+    this.operations.add(controller);
+    const timeout = () => new ZoneCommandError(`${phase} expired before completion.`);
+    const check = () => {
+      if (this.stopped || controller.signal.aborted || parent?.aborted || performance.now() >= deadline) {
+        controller.abort();
+        throw timeout();
+      }
+    };
+    const parentAbort = () => controller.abort();
+    parent?.addEventListener('abort', parentAbort, { once: true });
+    const timer = setTimeout(() => controller.abort(), Math.max(0, deadline - performance.now()));
     let abort = () => {};
     const cancelled = new Promise<never>((_, reject) => {
-      abort = () => reject(new ZoneCommandError('The controller operation expired before confirmation.'));
+      abort = () => reject(timeout());
       controller.signal.addEventListener('abort', abort, { once: true });
     });
     try {
-      await Promise.race([work(controller.signal), cancelled]);
+      // The microtask ensures cancellation is observed even if a synchronous observer stops us.
+      return await Promise.race([Promise.resolve().then(async () => {
+        check();
+        const result = await work(controller.signal, check);
+        check();
+        return result;
+      }), cancelled]);
     } finally {
       clearTimeout(timer);
       controller.signal.removeEventListener('abort', abort);
-      if (this.operation === controller) {
-        this.operation = undefined;
-      }
+      parent?.removeEventListener('abort', parentAbort);
+      controller.abort();
+      this.operations.delete(controller);
     }
   }
 
-  private wait(signal: AbortSignal): Promise<void> {
+  private wait(signal: AbortSignal, ms = 1000): Promise<void> {
     signal.throwIfAborted();
     return new Promise((resolve, reject) => {
       let abort = () => {};
       const timer = setTimeout(() => {
         signal.removeEventListener('abort', abort);
         resolve();
-      }, 1000);
+      }, ms);
       abort = () => {
         clearTimeout(timer);
         reject(new ZoneCommandError('The controller operation expired before confirmation.'));

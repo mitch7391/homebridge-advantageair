@@ -33,30 +33,30 @@ legacy setup.
 ## Before adding native v4
 
 - Back up Homebridge configuration and pairing/storage, including the existing
-  Cmd4 entries and any local script customisations.
+  Cmd4 entries and any local script customisations. Record rooms, names, scenes and automations.
 - Check the actual `state_cmd` path. A changed npm prefix, container or
   Homebridge installation can invalidate it. Installing native v4 must not
   remove or overwrite that v3 backend or local customisations.
-- Upgrade away from Node 18/20 first. Node 22/24 are the current v4 targets;
-  check your Homebridge, Cmd4 and other plugins against the chosen version.
+- Before upgrading from Node 18/20, check Homebridge, Cmd4 and other plugins against Node.js 22.10.0 or later in the 22.x series, 24.x or 26.x. See the [compatibility guidance](beta1-testing.md#supported-scope-and-evidence).
   The standalone package passed Linux Homebridge 1.8.5/Node 22.23.3 and
   2.4.0/Node 24.21.0 coexistence/cache campaigns with genuine v3 installed.
   This is unpaired simulator evidence, not real Home room/automation retention.
-  Node 26 remains outside the current engine range.
 - Know how to stop/disable the Advantage Air entries or their dedicated Cmd4
   bridge. Do not disable unrelated Cmd4 accessories unnecessarily.
-- Check whether you use v3 features absent from native v4, such as MyPlace
-  Things, light groups/scenes or mode-specific legacy timers.
-  Individual MyPlace lights are supported. See the zone layout options below
-  for native presentation choices. Install only an announced release.
-  These are not automatically replaced.
+- Check whether you use v3 features absent from native v4, such as light groups/scenes or mode-specific legacy timers.
+
+## MyPlace accessories
+
+Discovery uses the controller MID and separate light and Thing identities. No legacy settings or accessory IDs are imported. Use `excludedLightIds` for ordinary lights. Use Disable Thing for Things lights, garage doors, gates, blinds and relays. Ordinary dimmers retain independent power and brightness. Things dimmers switch Off at zero.
+
+Garage doors, gates and blinds support Open and Close. Blinds have no Stop or intermediate position control. Invert reverses commands and reported endpoints for these accessories and maintained binary relays. Apple Home can display a relay Switch as a Light or Fan without adding brightness or speed. Controller readback cannot establish physical operation. Re-enabling derives the same UUID but Home may lose room, display or automation settings.
 
 ## Transition
 
 1. Keep v3 and Cmd4 installed. Add the reviewed standalone native package
    separately. If you already ran native development v4 under the old package
    name, first follow [the cache-transition procedure](native-package-transition.md).
-2. Add a **separate** native `AdvantageAir` platform configuration using the
+2. Add a **separate** native `AdvantageAir` platform configuration with each controller address and port using the
    Homebridge plugin settings. Do not overwrite the existing Cmd4 configuration
    or repurpose the old helper entry.
    For the same naming convention, manually enter the base **Name** you configured
@@ -65,13 +65,10 @@ legacy setup.
    stays untouched. Additional aircons use Name 2, Name 3, etc. Arbitrary Cmd4
    accessory renames made after ConfigCreator ran are not reconstructed.
    The existing v3/Cmd4 accessories remain available as a reference during migration.
-3. Save/restart as prompted. Use Homebridge's own child-bridge controls if
-   desired. Do not copy another bridge's username, port or pairing information.
-4. Compare the old and new accessory sets. Rename/move the new accessories in
-   Home and update scenes/automations deliberately.
-5. Test native v4, then disable and eventually remove the old Advantage Air
-   Cmd4 entries when satisfied. Remove the obsolete helper-platform entry too.
-   Preserve Cmd4 itself if it still serves unrelated accessories.
+3. Choose the zone layout and temperature linking before arranging your Home. Save and restart the affected bridge as prompted. Use Homebridge child-bridge controls if desired. Never copy pairing data or reset an existing bridge to migrate.
+4. Compare both sets and check exclusions and inversion. Arrange native accessories, then update scenes and automations without driving both sets.
+5. Cancel legacy timers and disable legacy Advantage Air control and Timer polling before normal native commissioning. Verify native operation with the old configuration and dependencies available for rollback.
+6. Retire obsolete Advantage Air Cmd4 entries and the helper only when satisfied. Keep unrelated Cmd4 accessories intact.
 
 Existing Cmd4 identities, rooms and automations remain with the original
 accessories when configuration, dependencies and pairing/storage are preserved.
