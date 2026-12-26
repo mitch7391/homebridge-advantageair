@@ -19,7 +19,7 @@ export function registrations(cache: Cache): Registrations {
 function families(api: API) {
   const { Switch, Lightbulb, GarageDoorOpener, WindowCovering, Fan, Valve, Thermostat, TemperatureSensor } = api.hap.Service;
   return {
-    Relay: [Switch], Blind: [WindowCovering], Garage: [GarageDoorOpener], Light: [Lightbulb], ThingLight: [Lightbulb],
+    ThingFan: [Fan], Relay: [Switch], Blind: [WindowCovering], Garage: [GarageDoorOpener], Light: [Lightbulb], ThingLight: [Lightbulb],
     MyZone: [Switch], Thermostat: [Thermostat, Fan], ModeFan: [Fan], Timer: [Valve], Temperature: [TemperatureSensor],
     ZoneSwitch: [Switch, Lightbulb, Fan, TemperatureSensor], PercentageZone: [Lightbulb, Fan],
   };
@@ -27,7 +27,26 @@ function families(api: API) {
 
 type Family = keyof ReturnType<typeof families>;
 
+/** Dedicated outputs share a service type with HVAC fans but never their cache ownership. */
+export function ownsThingFan(api: API, accessory: PlatformAccessory): boolean {
+  const { context, services } = accessory;
+  const { Service, Characteristic } = api.hap;
+  const fan = accessory.getService(Service.Fan);
+  const mid = context.thingFanControllerId;
+  const id = context.thingFanId;
+  return context.advantageAirThingFan === true && typeof mid === 'string' && !!mid && mid.trim() === mid
+    && typeof id === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(id)
+    && accessory.UUID === api.hap.uuid.generate(JSON.stringify(['AdvantageAir', mid, 'thing', id]))
+    && Object.keys(families(api)).every(key => key === 'ThingFan' || !context['advantageAir' + key])
+    && services.length === 2 && !!accessory.getService(Service.AccessoryInformation)
+    && !!fan && !fan.subtype && fan.characteristics.length === 2
+    && fan.testCharacteristic(Characteristic.On) && fan.testCharacteristic(Characteristic.Name);
+}
+
 function compatible(api: API, accessory: PlatformAccessory, family: Family): boolean {
+  if (family === 'ThingFan') {
+    return ownsThingFan(api, accessory);
+  }
   const services = families(api)[family];
   return accessory.services.every(service => service.UUID === api.hap.Service.AccessoryInformation.UUID
     || services.some(type => type.UUID === service.UUID));
@@ -82,7 +101,8 @@ class Registrations {
       return false;
     }
     this.cache.set(uuid, accessory);
-    if (claims.length > 1 || (family && !compatible(api, accessory, family))) {
+    const missingFanClaim = ('thingFanId' in context || 'thingFanControllerId' in context) && family !== 'ThingFan';
+    if (missingFanClaim || claims.length > 1 || (family && !compatible(api, accessory, family))) {
       this.problem(uuid, name, claims.join('/'), 'Incompatible restored services or ownership');
       quarantineThing(api, accessory);
       return false;

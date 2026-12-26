@@ -10,7 +10,8 @@ export function ownsThingFamily(api: API, accessory: PlatformAccessory, family: 
   const markers = { garage: 'advantageAirGarage', light: 'advantageAirThingLight', blind: 'advantageAirBlind', relay: 'advantageAirRelay' };
   const services = { garage: api.hap.Service.GarageDoorOpener, light: api.hap.Service.Lightbulb,
     blind: api.hap.Service.WindowCovering, relay: api.hap.Service.Switch };
-  return accessory.context[markers[family]] === true && accessory.context.advantageAirLight !== true
+  return accessory.context.advantageAirThingFan !== true
+    && accessory.context[markers[family]] === true && accessory.context.advantageAirLight !== true
     && Object.entries(markers).every(([key, marker]) => key === family || accessory.context[marker] !== true)
     && (allowMissingService || !!accessory.getService(services[family]))
     && accessory.services.every(service => service.UUID === api.hap.Service.AccessoryInformation.UUID || service.UUID === services[family].UUID);

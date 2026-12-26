@@ -241,6 +241,10 @@ export function thingCards(result, overrides) {
       Object.keys(override).some(k => !['controllerId', 'id', 'type', 'disabled', 'invert'].includes(k))
       || ['disabled', 'invert'].some(k => k in override && typeof override[k] !== 'boolean')
       || ('type' in override && !['garage-door', 'gate'].includes(override.type))));
+    // Saved overrides must not surface a control for a positively identified automatic fan.
+    if (observation?.capability === 'fan-capable') {
+      return undefined;
+    }
     const capability = observation?.capability || 'unknown';
     const supported = observation?.qualification === 'supported' && capability !== 'unknown';
     const blocked = invalid || ['invalid-override', 'ambiguous-lighting'].includes(observation?.status);

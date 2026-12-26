@@ -344,3 +344,19 @@ for (const dip of [1, 2]) {
     }
   });
 }
+
+test('automatic fans ignore exceptions without modifying stored data or conferring authority on other identities', () => {
+  for (const entries of [undefined, [], [config({ disabled: true })], [config({ invert: true })],
+    [config({ disabled: true, invert: true, type: 'gate' })], [config({ disabled: 'yes' })],
+    [config(), config({ invert: true })], [null], {}, [config({ controllerId: 'other', disabled: true })]]) {
+    const before = globalThis.structuredClone(entries);
+    for (const value of [0, 100]) {
+      const fan = byId(read(snapshot({ t1: record('t1', 9, value) }), entries));
+      assert.equal(fan.status, 'automatic-candidate');
+      assert.equal(fan.operational, true);
+      assert.equal(fan.override, undefined);
+      assert.deepEqual(fan.value, { status: 'valid', reportedValue: value, logicalValue: value, physicalState: 'unknown' });
+    }
+    assert.deepEqual(entries, before);
+  }
+});
