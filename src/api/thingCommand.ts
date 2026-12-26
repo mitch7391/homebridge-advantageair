@@ -13,6 +13,8 @@ export interface ThingCommandPolicy {
   lighting?: boolean;
   blinds?: boolean;
   relays?: boolean;
+  qualifiesFan?: (identity: string) => boolean;
+  onFanConfirmation?: (event: { identity: string; on: boolean; outcome: 'confirmed' | 'unchanged'; superseded: boolean }) => void;
   onRelayConfirmation?: (event: { identity: string; on: boolean; outcome: 'confirmed' | 'unchanged'; superseded: boolean }) => void;
   onBlindConfirmation?: (event: { identity: string; endpoint: ThingEndpoint; outcome: 'confirmed' | 'unchanged'; superseded: boolean }) => void;
   qualifies: (identity: string) => boolean;

@@ -140,10 +140,12 @@ export function configureThings(state: ControllerPollState, input: unknown): Con
     records.set(key, { ...records.get(key), entry });
   }
   const things = [...records.entries()].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([key, { observation, entry }]) => {
-    const override = entry?.override;
     const capability = observation?.capability;
+    // A known dedicated fan has no configuration surface. Retain saved records untouched for offline use.
+    const fan = capability === 'fan-capable';
+    const override = fan ? undefined : entry?.override;
     let status: ConfiguredThing['status'];
-    if (parsed.unscopedInvalid || (entry && !override)) {
+    if (!fan && (parsed.unscopedInvalid || (entry && !override))) {
       status = 'invalid-override';
     } else if (override?.type && capability && capability !== 'garage-gate-capable') {
       status = 'invalid-override';
@@ -156,19 +158,21 @@ export function configureThings(state: ControllerPollState, input: unknown): Con
     } else if (capability === 'unknown') {
       status = 'unsupported';
     } else if (lights.ids.has(observation.id) || (lights.uncertain
-      && ['on-off-light-capable', 'dimmable-light-capable', 'relay-capable'].includes(capability!))) {
+      && ['on-off-light-capable', 'dimmable-light-capable', 'relay-capable', 'fan-capable'].includes(capability!))) {
       status = 'ambiguous-lighting';
     } else if (capability === 'garage-gate-capable') {
       status = override?.type ? 'confirmed-candidate' : 'automatic-candidate';
     } else {
       status = 'automatic-candidate';
     }
+    const supported = ['blind-capable', 'garage-gate-capable', 'on-off-light-capable', 'dimmable-light-capable',
+      'relay-capable', 'fan-capable'].includes(capability!);
     return Object.freeze({ identity: key, controllerId: observation?.controllerId ?? entry!.controllerId,
       id: observation?.id ?? entry!.id, ...(override ? { override } : {}), ...(observation ? { observation } : {}), status,
-      qualification: ['blind-capable', 'garage-gate-capable', 'on-off-light-capable', 'dimmable-light-capable', 'relay-capable'].includes(capability!)
+      qualification: supported
         ? 'supported' as const : 'unqualified' as const,
       operational: discovery.status === 'present'
-        && ['blind-capable', 'garage-gate-capable', 'on-off-light-capable', 'dimmable-light-capable', 'relay-capable'].includes(capability!)
+        && supported
         && ['automatic-candidate', 'confirmed-candidate'].includes(status)
         && observation !== undefined && interpretValue(observation, false).status === 'valid',
       value: observation && ['automatic-candidate', 'needs-type', 'confirmed-candidate', 'excluded'].includes(status)

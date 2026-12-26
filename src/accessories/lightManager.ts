@@ -27,7 +27,7 @@ export class LightManager {
       || accessory.context.advantageAirGarage === true || accessory.context.advantageAirBlind === true) {
       return;
     }
-    if (accessory.context.advantageAirRelay === true
+    if (accessory.context.advantageAirThingFan === true || accessory.context.advantageAirRelay === true
       || (accessory.context.advantageAirThingLight === true && !ownsThingFamily(api, accessory, 'light', true))) {
       quarantineThing(api, accessory);
       return;
@@ -115,6 +115,7 @@ export class LightManager {
           continue;
         }
         if (cached && ((light.thing && !ownsThingFamily(this.api, cached, 'light')) || cached.context.advantageAirRelay === true
+          || cached.context.advantageAirThingFan === true
           || cached.context.advantageAirGarage === true || cached.context.advantageAirBlind === true
           || (light.thing ? cached.context.advantageAirThingLight !== true : cached.context.advantageAirLight !== true))) {
           warning('Incompatible cached accessory retained unavailable.');

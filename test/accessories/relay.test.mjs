@@ -143,7 +143,7 @@ const invalid = {
     d.myThings.things.output.channelDipState = '8';
   },
   unknown: d => {
-    d.myThings.things.output.channelDipState = 9;
+    d.myThings.things.output.channelDipState = 99;
   },
   invalidEndpoint: d => {
     d.myThings.things.output.value = 50;
@@ -206,7 +206,7 @@ for (const dip of [1, 8]) {
 }
 
 const transitions = [[8, 1], [1, 8], [8, 3], [3, 8], [8, 4], [4, 8], [1, 3], [3, 1], [1, 4], [4, 1],
-  [8, 2], [2, 8], [8, 10], [10, 8], [8, 5], [5, 8], [2, 10], [10, 2], [2, 5], [5, 2], [8, 99], [8, '8']];
+  [8, 2], [2, 8], [8, 10], [10, 8], [8, 5], [5, 8], [2, 10], [10, 2], [2, 5], [5, 2], [8, 99], [8, 9], [8, '8']];
 for (const [from, to] of transitions) {
   test('actual platform ordering retains family ' + from + ' through ' + to + ' transition, Disable and re-enable (F01)', async t => {
     const c = await platform(t, { dip: from }), a = c.accessory(), services = [...a.services], context = JSON.stringify(a.context);

@@ -9,7 +9,7 @@ const record = (id, dip, name = 'Synthetic output') => ({ id, name, channelDipSt
 
 test('verified numeric DIP mappings describe capability, never physical subtype or position', () => {
   for (const [dip, expected] of [[1, 'blind-capable'], [2, 'blind-capable'], [3, 'garage-gate-capable'],
-    [10, 'garage-gate-capable'], [4, 'on-off-light-capable'], [5, 'dimmable-light-capable'], [8, 'relay-capable']]) {
+    [10, 'garage-gate-capable'], [4, 'on-off-light-capable'], [5, 'dimmable-light-capable'], [8, 'relay-capable'], [9, 'fan-capable']]) {
     const r = discoverThings(snapshot({ t1: record('t1', dip) }));
     assert.equal(r.things[0].capability, expected);
     assert.equal(r.things[0].physicalSubtype, 'undetermined');
@@ -18,7 +18,7 @@ test('verified numeric DIP mappings describe capability, never physical subtype 
 });
 
 test('unknown and malformed classification cannot gain capabilities from names', () => {
-  for (const dip of [undefined, null, '3', '1', '4', '5', 0, 6, -1, 1.5, {}, [], true, Infinity]) {
+  for (const dip of [undefined, null, '3', '1', '4', '5', '9', 0, 6, -1, 1.5, {}, [], true, Infinity]) {
     for (const name of ['Garage', 'Gate', 'Blind', 'Fan']) {
       const thing = discoverThings(snapshot({ t1: record('t1', dip, name) })).things[0];
       assert.equal(thing.capability, 'unknown');
@@ -143,4 +143,11 @@ test('unidentified snapshots never report absence and failed reads never reuse i
   const failed = observeThings({ data, lastAttemptFailed: true });
   assert.equal(failed.status, 'unavailable');
   assert.deepEqual(failed.things, []);
+});
+
+test('fan-like labels and binary values never authorise an unknown Thing', () => {
+  for (const dip of [undefined, 99, '9', false, 9.1]) {
+    const item = { ...record('t', dip, 'Fan'), description: 'Fan', room: 'Fan', buttonType: 9, value: 100 };
+    assert.equal(discoverThings(snapshot({ t: item })).things[0].capability, 'unknown');
+  }
 });
