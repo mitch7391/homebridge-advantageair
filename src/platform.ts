@@ -1,3 +1,4 @@
+import { ZoneMotionManager } from './accessories/zoneMotionManager.js';
 import { registrations } from './accessories/registration.js';
 import { ThingFanManager } from './accessories/thingFanManager.js';
 import { RelayManager } from './accessories/relayManager.js';
@@ -34,6 +35,7 @@ interface ConfiguredController {
   refreshAccessories: () => void;
   name: string;
   debug: boolean;
+  motionManager: ZoneMotionManager;
   poller: ControllerCoordinator;
   switchManager: ZoneSwitchManager;
   temperatureManager: ZoneTemperatureManager;
@@ -88,6 +90,7 @@ export class AdvantageAirPlatform implements DynamicPlatformPlugin {
 
       for (const controller of this.controllers) {
         controller.poller.stop();
+        controller.motionManager.stop();
         controller.switchManager.stop();
         controller.temperatureManager.stop();
         controller.thermostatManager.stop();
@@ -106,6 +109,7 @@ export class AdvantageAirPlatform implements DynamicPlatformPlugin {
 
   configureAccessory(accessory: PlatformAccessory): void {
     this.log.debug('Loading accessory from cache:', accessory.displayName);
+    ZoneMotionManager.prepareCachedAccessory(this.api, accessory);
     if (!registrations(this.accessories).restore(this.api, accessory)) {
       return;
     }
@@ -254,7 +258,27 @@ export class AdvantageAirPlatform implements DynamicPlatformPlugin {
         // Deny until construction is complete; policy and manager share the existing coordinator.
         let thingFanManager: ThingFanManager | undefined = undefined;
         let relayManager: RelayManager | undefined = undefined;
-        const poller = new ControllerCoordinator(client, (state, reason) => {
+        const motionManager = new ZoneMotionManager(this.api, this.accessories);
+        const poller = new ControllerCoordinator(client, (state, reason, motion, observedAt) => {
+          if (reason !== 'state') {
+            try {
+              if (motion?.mid && state.data) {
+                claimController(this.api, state.data, owner);
+              }
+              if (motionManager.update(motion, observedAt, state.data?.system.sysType)) {
+                poller.retainMotionCapability();
+              }
+            } catch (error) {
+              motionManager.update();
+              if (error instanceof DuplicateControllerError) {
+                motionManager.stop();
+                poller.stop();
+                this.log.error('Duplicate controller identity:', name, 'Polling stopped for this entry.');
+                return;
+              }
+              this.log.error('Motion accessory update failed:', name);
+            }
+          }
           latestState = state;
           const namesChanged = state.data && !state.lastAttemptFailed
             ? this.homeNames.update(index, state.data) : false;
@@ -410,7 +434,7 @@ export class AdvantageAirPlatform implements DynamicPlatformPlugin {
         updateManagers.push(state => lightManager.update(state));
 
         this.controllers.push({
-          refreshAccessories: () => refreshAccessories(poller), name, debug, poller,
+          refreshAccessories: () => refreshAccessories(poller), name, debug, poller, motionManager,
           switchManager, temperatureManager, thermostatManager, modeFanManager, percentageManager, myZoneManager, timerManager,
           lightManager, garageDoorManager, blindManager, relayManager, thingFanManager,
         });

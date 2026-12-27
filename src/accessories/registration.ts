@@ -19,6 +19,7 @@ export function registrations(cache: Cache): Registrations {
 function families(api: API) {
   const { Switch, Lightbulb, GarageDoorOpener, WindowCovering, Fan, Valve, Thermostat, TemperatureSensor } = api.hap.Service;
   return {
+    ZoneMotion: [api.hap.Service.MotionSensor],
     ThingFan: [Fan], Relay: [Switch], Blind: [WindowCovering], Garage: [GarageDoorOpener], Light: [Lightbulb], ThingLight: [Lightbulb],
     MyZone: [Switch], Thermostat: [Thermostat, Fan], ModeFan: [Fan], Timer: [Valve], Temperature: [TemperatureSensor],
     ZoneSwitch: [Switch, Lightbulb, Fan, TemperatureSensor], PercentageZone: [Lightbulb, Fan],
@@ -43,7 +44,37 @@ export function ownsThingFan(api: API, accessory: PlatformAccessory): boolean {
     && fan.testCharacteristic(Characteristic.On) && fan.testCharacteristic(Characteristic.Name);
 }
 
+export function motionOwner(api: API, accessory: PlatformAccessory): string | undefined {
+  const { context, services } = accessory;
+  if (context.advantageAirZoneMotion !== true || typeof context.motionIdentity !== 'string'
+    || Object.keys(context).some(k => k.startsWith('advantageAir') && k !== 'advantageAirZoneMotion')) {
+    return;
+  }
+  try {
+    const identity = context.motionIdentity;
+    const [raw, suffix] = JSON.parse(identity);
+    const [prefix, mid, uid, kind, key] = JSON.parse(raw);
+    const sensor = accessory.getService(api.hap.Service.MotionSensor);
+    const { Name, MotionDetected } = api.hap.Characteristic;
+    if (prefix === 'AdvantageAir' && kind === 'zone' && suffix === 'zone-motion'
+      && [mid, uid, key].every(v => typeof v === 'string' && v && v.trim() === v)
+      && identity === JSON.stringify([JSON.stringify([prefix, mid, uid, kind, key]), suffix])
+      && accessory.UUID === api.hap.uuid.generate(identity)
+      && services.length === 2 && accessory.getService(api.hap.Service.AccessoryInformation)
+      && sensor && !sensor.subtype && sensor.characteristics.length === 2
+      && sensor.testCharacteristic(Name) && sensor.testCharacteristic(MotionDetected)
+      && sensor.getCharacteristic(MotionDetected).props.perms.slice().sort().join() === 'ev,pr') {
+      return mid;
+    }
+  } catch {
+    // Malformed restored identity cannot establish ownership.
+  }
+}
+
 function compatible(api: API, accessory: PlatformAccessory, family: Family): boolean {
+  if (family === 'ZoneMotion') {
+    return !!motionOwner(api, accessory);
+  }
   if (family === 'ThingFan') {
     return ownsThingFan(api, accessory);
   }
@@ -102,7 +133,8 @@ class Registrations {
     }
     this.cache.set(uuid, accessory);
     const missingFanClaim = ('thingFanId' in context || 'thingFanControllerId' in context) && family !== 'ThingFan';
-    if (missingFanClaim || claims.length > 1 || (family && !compatible(api, accessory, family))) {
+    const missingMotionClaim = ('motionIdentity' in context || 'advantageAirZoneMotion' in context) && family !== 'ZoneMotion';
+    if (missingMotionClaim || missingFanClaim || claims.length > 1 || (family && !compatible(api, accessory, family))) {
       this.problem(uuid, name, claims.join('/'), 'Incompatible restored services or ownership');
       quarantineThing(api, accessory);
       return false;
@@ -111,6 +143,26 @@ class Registrations {
       this.restored.set(accessory, family);
     }
     return true;
+  }
+
+  removeMotion(api: API, accessory: PlatformAccessory, handler: object): void {
+    const uuid = accessory.UUID;
+    if (this.unavailable(uuid) || this.cache.get(uuid) !== accessory || this.active.get(accessory) !== handler
+      || !motionOwner(api, accessory)) {
+      return;
+    }
+    this.pending.add(uuid);
+    try {
+      api.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
+      if (!this.blocked.has(uuid) && this.cache.get(uuid) === accessory) {
+        this.cache.delete(uuid);
+        this.active.delete(accessory);
+      }
+    } catch {
+      this.problem(uuid, accessory.displayName, 'ZoneMotion', 'Removal failed, host ownership uncertain');
+    } finally {
+      this.pending.delete(uuid);
+    }
   }
 
   /** A normal synchronous return establishes plugin ownership only. Homebridge supplies no attachment or persistence receipt. */
