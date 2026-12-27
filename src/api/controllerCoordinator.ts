@@ -1,3 +1,4 @@
+import { discoverZoneMotion, type MotionInventory } from '../discovery/discoverZoneMotion.js';
 import { acceptThingFanTarget, eligibleThingFan, planThingFan, type ThingFanTarget } from './thingFanCommand.js';
 import { acceptBlindTarget, eligibleThingBlind, planThingBlind } from './thingBlindCommand.js';
 import type { BlindTarget } from './thingBlindCommand.js';
@@ -91,6 +92,13 @@ type Intent = Request & {
 
 /** One owner for polling, desired state and physical command execution. */
 export class ControllerCoordinator {
+  private motionController?: string;
+  private motionPolling = false;
+
+  retainMotionCapability(): void {
+    this.motionPolling = true;
+  }
+
   private state: ControllerPollState = { lastAttemptFailed: false };
   private started = false;
   private stopped = false;
@@ -106,7 +114,7 @@ export class ControllerCoordinator {
 
   constructor(
     private readonly client: ControllerClient,
-    private readonly onUpdate: (state: ControllerPollState, reason: ControllerUpdateReason) => void,
+    private readonly onUpdate: (state: ControllerPollState, reason: ControllerUpdateReason, motion?: MotionInventory, observedAt?: number) => void,
     private readonly warn: (message: string) => void,
     private readonly onConfirmation?: (event: ControllerCommandConfirmation) => void,
     private readonly onSending?: (name: string, target: string) => void,
@@ -840,10 +848,10 @@ export class ControllerCoordinator {
     };
   }
 
-  private emit(reason: ControllerUpdateReason = 'state'): void {
+  private emit(reason: ControllerUpdateReason = 'state', motion?: MotionInventory, observedAt?: number): void {
     if (!this.stopped) {
       try {
-        this.onUpdate(structuredClone(this.state), reason);
+        this.onUpdate(structuredClone(this.state), reason, motion, observedAt);
       } catch {
         // An observer must not break scheduling or strand accepted requests.
       }
@@ -864,7 +872,13 @@ export class ControllerCoordinator {
       lastSuccessAt: Date.now(), lastAttemptFailed: false,
     };
     this.faults.clear();
-    this.emit('read');
+    const observedAt = performance.now();
+    const motion = discoverZoneMotion(data);
+    this.motionController ??= motion.mid;
+    if (motion.mid === this.motionController && (motion.complete || motion.zones.size > 0)) {
+      this.motionPolling = motion.zones.size > 0;
+    }
+    this.emit('read', motion, observedAt);
   }
 
   private expire(intent: Intent): void {
@@ -1009,7 +1023,7 @@ export class ControllerCoordinator {
     } finally {
       this.running = false;
       if (!this.stopped) {
-        this.timer = setTimeout(() => void this.run(), 30000);
+        this.timer = setTimeout(() => void this.run(), this.motionPolling ? 5000 : 30000);
       }
     }
   }
