@@ -17,11 +17,11 @@ import type { FanSpeed } from './fanCommand.js';
 import { modeFanIsOn, planModeFan, ModeFanCommandError } from './modeFanCommand.js';
 import type { FanMode, ModeFanPlan } from './modeFanCommand.js';
 import type { ControllerPollState } from './controllerPoller.js';
-import type { SystemData } from './systemData.js';
-import { discoverDevices } from '../discovery/discoverDevices.js';
+import type { AirconData, SystemData } from './systemData.js';
+import { discoverDevices, type DiscoveredAircon } from '../discovery/discoverDevices.js';
 import { planZoneSwitch, ZoneCommandError } from './zoneCommand.js';
 import { planZonePercentage, requirePercentageZone, zonePercentage } from './zonePercentage.js';
-import { planThermostatMode, planThermostatTemperature, ThermostatCommandError } from './thermostatCommand.js';
+import { planThermostatMode, planThermostatTemperature, ThermostatCommandError, zoneTarget } from './thermostatCommand.js';
 import { temperatureConfirmation } from './thermostatPatch.js';
 import type { ThermostatPatch } from './thermostatPatch.js';
 import type { ThermostatMode } from '../accessories/legacyState.js';
@@ -56,6 +56,9 @@ export type ControllerCommandConfirmation = {
   superseded: boolean;
 } & Exclude<Request, { kind: 'thing' | 'thingBlind' | 'thingRelay' | 'thingFan' }>;
 
+/** Internal logical membership, supplied independently of any service or sensor availability. */
+export type TemperaturePolicy = { mode: 'disabled' | 'all' } | { mode: 'independent'; exposed: readonly string[] };
+
 type Request = { kind: 'thingBlind'; accepted: BlindTarget } | { kind: 'thingLight'; value: number; capability: 'relay' | 'dimmer' }
   | { kind: 'thingFan'; accepted: ThingFanTarget }
   | { kind: 'thingRelay'; accepted: RelayTarget }
@@ -66,7 +69,7 @@ type Request = { kind: 'thingBlind'; accepted: BlindTarget } | { kind: 'thingLig
   | { kind: 'percentage'; percentage: number }
   | { kind: 'mode'; mode: ThermostatMode }
   | { kind: 'modeFan'; mode: FanMode; on: boolean }
-  | { kind: 'temperature'; temperature: number }
+  | { kind: 'temperature'; temperature: number; zoneIdentity?: string; exposed?: readonly string[] }
   | { kind: 'fan'; percentage: number }
   | { kind: 'myZone'; zoneIdentity: string; zoneName: string };
 
@@ -487,7 +490,7 @@ export class ControllerCoordinator {
   readThermostatTemperature(identity: string): number {
     this.available();
     const key = this.key(identity, 'temperature');
-    const pending = this.desired.get(key);
+    const pending = this.latestTarget(identity, 'temperature');
     if (pending?.kind === 'temperature') {
       return pending.temperature;
     }
@@ -503,12 +506,66 @@ export class ControllerCoordinator {
     this.admit(identity, aircon.device.name, { kind: 'mode', mode });
   }
 
-  requestThermostatTemperature(identity: string, temperature: number): void {
+  requestThermostatTemperature(identity: string, temperature: number, policy?: TemperaturePolicy): void {
     this.available();
-    const aircon = this.aircon(this.state.data!, identity);
-    planThermostatTemperature(aircon.data, temperature);
+    const data = this.state.data!;
+    const aircon = this.aircon(data, identity);
+    if (policy?.mode === 'independent' && (!Array.isArray(policy.exposed) || policy.exposed.some(id => typeof id !== 'string'))) {
+      throw new ThermostatCommandError('Independent temperature control requires explicit zone membership.');
+    }
+    const exposed = policy?.mode === 'independent' ? [...new Set(policy.exposed)].sort() : undefined;
+    const request = { kind: 'temperature' as const, temperature, exposed };
+    this.temperaturePlan(data, aircon, request);
     this.requireThermostatTransport();
-    this.admit(identity, aircon.device.name, { kind: 'temperature', temperature });
+    this.admit(identity, aircon.device.name, request);
+  }
+
+  private observedZone(zoneIdentity: string) {
+    this.available();
+    if (this.state.lastAttemptFailed) {
+      throw new ThermostatCommandError('Zone target observation is unavailable.');
+    }
+    const data = this.state.data!;
+    return { data, zone: this.locate(data, zoneIdentity) };
+  }
+
+  /** Authoritative target readback, independent of measurement and pending requests. */
+  readZoneTemperatureTarget(zoneIdentity: string): number {
+    const { data, zone } = this.observedZone(zoneIdentity);
+    this.checkThermostatFault(this.key(zoneIdentity, 'temperature'));
+    return zoneTarget(data.aircons[zone.airconKey], zone.zoneKey);
+  }
+
+  requestZoneTemperature(zoneIdentity: string, temperature: number): void {
+    const { data, zone } = this.observedZone(zoneIdentity);
+    const device = discoverDevices(data).find(item => item.kind === 'aircon' && item.airconKey === zone.airconKey);
+    if (!device) {
+      throw new ThermostatCommandError('The requested zone has no air conditioner.');
+    }
+    planThermostatTemperature(data.aircons[zone.airconKey], temperature, { zoneKey: zone.zoneKey });
+    this.requireThermostatTransport();
+    this.admit(device.identity, zone.name, { kind: 'temperature', temperature, zoneIdentity });
+  }
+
+  private temperaturePlan(
+    data: SystemData, aircon: { device: DiscoveredAircon; data: AirconData }, request: Extract<Request, { kind: 'temperature' }>,
+  ) {
+    if (request.zoneIdentity !== undefined) {
+      const zone = this.locate(data, request.zoneIdentity);
+      if (zone.airconKey !== aircon.device.airconKey) {
+        throw new ThermostatCommandError('The requested zone no longer belongs to this air conditioner.');
+      }
+      return planThermostatTemperature(aircon.data, request.temperature, { zoneKey: zone.zoneKey });
+    }
+    const excluded = new Set<string>();
+    if (request.exposed) {
+      for (const zone of discoverDevices(data)) {
+        if (zone.kind === 'zone' && zone.airconKey === aircon.device.airconKey && request.exposed.includes(zone.identity)) {
+          excluded.add(zone.zoneKey);
+        }
+      }
+    }
+    return planThermostatTemperature(aircon.data, request.temperature, { excluded });
   }
 
   /** Pending selection is projected; after failure the actual observed selection remains readable. */
@@ -516,7 +573,7 @@ export class ControllerCoordinator {
     this.available();
     const aircon = this.aircon(this.state.data!, identity);
     const number = activeMyZoneNumber(aircon.data);
-    const pending = this.desired.get(this.key(identity, 'myZone'));
+    const pending = this.latestTarget(identity, 'myZone');
     if (pending?.kind === 'myZone') {
       return pending.zoneIdentity;
     }
@@ -588,8 +645,30 @@ export class ControllerCoordinator {
     return JSON.stringify([identity, kind === 'modeFan' ? 'mode' : kind]);
   }
 
+  // Selection and temperature commands can overlap after fresh MyZone resolution.
+  // Only replace the last such request for this unit, never one across an intervening target.
+  private latestTarget(identity: string, kind?: 'myZone' | 'temperature'): Intent | undefined {
+    let latest: Intent | undefined;
+    for (const intent of this.desired.values()) {
+      if (intent.identity === identity && (intent.kind === 'myZone' || intent.kind === 'temperature')
+        && (!kind || (intent.kind === kind && (intent.kind !== 'temperature' || !intent.zoneIdentity)))
+        && (!latest || intent.generation > latest.generation)) {
+        latest = intent;
+      }
+    }
+    return latest;
+  }
+
   private admit(identity: string, name: string, request: Request): void {
-    const key = this.key(identity, request.kind);
+    const logical = this.key(identity, request.kind);
+    let key = logical;
+    if (request.kind === 'temperature' || request.kind === 'myZone') {
+      const last = this.latestTarget(identity);
+      const replace = (request.kind === 'myZone' && last?.kind === 'myZone')
+        || (request.kind === 'temperature' && last?.kind === 'temperature'
+          && request.zoneIdentity === last.zoneIdentity && JSON.stringify(request.exposed) === JSON.stringify(last.exposed));
+      key = replace ? last.key : JSON.stringify([identity, request.kind, this.generation + 1]);
+    }
     const previous = this.desired.get(key);
     if (previous && ((request.kind === 'thingBlind' && previous.kind === 'thingBlind'
       && request.accepted.dip === previous.accepted.dip && request.accepted.inverted === previous.accepted.inverted
@@ -631,7 +710,7 @@ export class ControllerCoordinator {
     this.desired.set(key, intent);
     // Map replacement preserves queue position, giving other rooms a turn.
     this.queued.set(key, intent);
-    this.faults.delete(key);
+    this.faults.delete(request.kind === 'temperature' && request.zoneIdentity ? this.key(request.zoneIdentity, request.kind) : logical);
     this.emit();
     clearTimeout(this.timer);
     // Defer execution until the HAP setter has accepted the desired value.
@@ -836,7 +915,7 @@ export class ControllerCoordinator {
         },
       };
     }
-    const plan = planThermostatTemperature(aircon.data, intent.temperature);
+    const plan = this.temperaturePlan(data, aircon, intent);
     if (plan.kind === 'unchanged') {
       return plan;
     }
@@ -972,7 +1051,8 @@ export class ControllerCoordinator {
       return;
     }
     if (this.desired.get(intent.key) === intent) {
-      this.faults.add(intent.key);
+      const identity = intent.kind === 'temperature' ? intent.zoneIdentity ?? intent.identity : intent.identity;
+      this.faults.add(this.key(identity, intent.kind));
     }
     this.finish(intent);
     try {
