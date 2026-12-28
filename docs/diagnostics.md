@@ -57,8 +57,9 @@ Normal accessory and registration messages may include configured names and acce
 
 ## Scope and validation
 
-Diagnostics do not alter scheduling. Normal polling remains at 30 seconds;
-confirmation retries busy or unchanged responses after one second and eligible
+Diagnostics do not change scheduling. In the Beta 5 development baseline, each controller schedules its next ordinary poll after completing work. The delay is five seconds for controllers with recognised zone motion sensors and 30 seconds for other controllers. Commands, confirmation reads and recovery affect actual observation spacing.
+
+Command confirmation retries busy or unchanged responses after one second and eligible
 transient read failures after two seconds. See the
 [coordinator timing policy](zone-control-design.md#rapid-changes-and-bounded-work)
 for the separate queue, preflight and confirmation deadlines. Slower-controller
@@ -74,6 +75,21 @@ rapid and multiple zone requests. Completed live debug/UI acceptance is recorded
 in [package readiness](package-readiness.md#remaining-release-gates); it is no
 longer a pending pre-merge check. These observations do not establish compatibility
 with all Advantage Air controllers.
+
+### Zone motion availability
+
+Each valid motion observation expires at 15 seconds of age, measured on a monotonic clock. Only a fresh, valid sensor reading from a successful controller observation renews that sensor's deadline. Pending commands, accessory reconciliation and state-only updates cannot renew it. Missing or invalid readings can make one sensor unavailable while others remain valid. The general 90-second freshness policy is unchanged. Communication failures can make accessories unavailable sooner.
+
+Each controller's motion manager uses one local timer for the earliest outstanding deadline. When it fires, the manager rechecks ownership and individual deadlines, invalidates expired or no-longer-owned readings and schedules the next expiry. The timer makes no controller requests. Reads also check freshness even if the timer runs late.
+
+While unavailable, HomeKit reads return communication failure (`-70402`). No artificial motion-clear event is published. A subscribed client may keep displaying the previous value until another read or refresh.
+
+### Fan and motion troubleshooting
+
+- **No fan card in Things:** Dedicated MyPlace fans are automatic and provide On/Off only. They have no speed, direction or oscillation controls. A relay displayed as a fan remains a Switch with relay settings.
+- **Missing motion sensor:** Check that the MyAir zone is equipped and the controller supplies recognised [motion capability data](advantage-air-api.md#myair-zone-motion-beta-5-development).
+- **Temporary unavailability or an old display:** Check recent communication and invalid or expired readings. Refresh the client to check current availability.
+- **Missed motion:** A short event can fall between observations, especially while commands or recovery delay the next read.
 
 ## Accessory registration and restoration
 
@@ -94,3 +110,5 @@ Handlers can operate only for the current plugin-owned accessory and binding.
 Homebridge's public API supplies no confirmation of attachment to the intended
 bridge or durable cache storage. A normal return or a single restoration
 callback can therefore precede a host failure that the plugin cannot detect.
+
+Temporary communication loss and incomplete discovery retain established motion accessories. Complete, authoritative discovery confirming removal can unregister the affected motion sensor without removing its zone control or temperature sensor. If capability returns, the zone's motion identity produces the same deterministic UUID. Apple Home may still lose room assignments or automation references after deliberate removal.

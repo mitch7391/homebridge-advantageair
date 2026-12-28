@@ -13,8 +13,11 @@ Only numeric `channelDipState` selects a supported capability. Names, button lab
 | 4 | Binary Things light | Lightbulb | `/setThings` | 0 or 100 |
 | 5 | Dimmable Things light | Lightbulb | `/setThings` | Integer 0-100 |
 | 8 | General-purpose relay | Switch | `/setThings` | 0 or 100 |
+| 9 | Dedicated binary fan | Fan | `/setThings` | 0 or 100 |
 | Other/malformed | Unknown | Not exposed | None | None |
 
+
+In the unpublished Beta 5 baseline, only numeric `channelDipState` 9 identifies a dedicated fan. A DIP 8 relay remains a relay even if its name includes "fan" or Apple Home displays it as a fan.
 A valid, complete collection is `present`, even when explicitly empty. Rejected or duplicate records make it `partial`, even if all records fail. Valid peers remain visible. A missing collection on an identified controller is `absent`, an invalid shape is `malformed`, and a failed observation or invalid identity is `unavailable`. None of these conditions alone permits removal.
 
 ## Identity and malformed data
@@ -59,6 +62,8 @@ physical equipment either. Unresolved lighting overlaps remain unavailable, incl
 
 Save a new or changed controller address or port and reopen Settings. Discovery reads the saved destination. Garage/gate, blind and relay tabs offer Disable and Invert. Routine Things lights need no cards. Saved exceptions remain accessible offline. The UI can remove identified incompatible fields explicitly without silently rewriting unrelated records. Close discards a draft. Save applies the edited configuration on the affected bridge. An unsaved draft cannot grant command authority.
 
+A positively identified dedicated fan is automatic. Settings shows no Things card for it. Matching saved records are preserved, but Disable, Invert and presentation overrides have no effect on that fan.
+
 For identified blinds and relays, clearing the last meaningful exception removes its identity-only record. The editor can drop a newly created empty collection while retaining a pre-existing one. Offline editing preserves uncertain entries. Lighting does not support inversion.
 
 ### Internal override contract
@@ -101,10 +106,10 @@ new-controller candidates. The same Thing ID on a replacement controller does
 not inherit its settings. Mixed MIDs can therefore remain saved during a
 replacement; no automatic reassignment occurs. Keep real identifiers private.
 
-Malformed values or duplicate overrides with identifiable MID/ID quarantine
+For configurable families, malformed values or duplicate overrides with identifiable MID/ID quarantine
 that identity only. All duplicate occurrences are rejected, including identical
-ones. An unidentifiable override might have been an exclusion of any device, so
-all Things in that configured controller fail closed until corrected. This does
+ones. An unidentifiable override might have been an exclusion of any configurable Thing, so
+all configurable Things on that controller fail closed until corrected. This does
 not affect HVAC, ordinary lighting, or separately configured controllers. Unsupported
 properties and attempts to supply qualification/operational flags are rejected.
 `invalidOverrides` counts structurally invalid/duplicate input entries;
@@ -134,11 +139,11 @@ Configuration status is `default`, `valid` or `invalid`. The frozen result prese
 | `/setAircon` | AC | Keyed JSON |
 | `/setLight` | Ordinary lights | Historical object syntax |
 | `/setThing` | Garage/gate | Single JSON record |
-| `/setThings` | Things lights/blinds/relays | Single keyed JSON record |
+| `/setThings` | Things lights/blinds/relays/fans | Single keyed JSON record |
 
-A bare coordinator denies Things commands until the platform supplies explicit runtime policies. The platform checks controller ownership, current saved settings, complete inventory and compatible service binding. Things planners require a finite timestamp no later than now and less than 90 seconds old. The coordinator serialises polling and commands per controller. Queued work expires after 60 seconds. Ordinary single-step work has a 100-second admission-relative limit including queueing, fresh preflight and confirmation. MyZone has separate limits.
+A bare coordinator denies Things commands until the platform supplies explicit runtime policies. The platform checks controller ownership, applicable saved settings, complete inventory and compatible service binding. Things planners require a finite timestamp no later than now and less than 90 seconds old. The coordinator serialises polling and commands per controller. Queued work expires after 60 seconds. Ordinary single-step work has a 100-second admission-relative limit including queueing, fresh preflight and confirmation. MyZone has separate limits.
 
-At execution the plugin rechecks capability, identity and interpretation. The coordinator publishes eligible confirmation observations before matching them to a request. It applies Invert once to commands and once to interpret observed endpoints. A local refusal before dispatch does not initiate delivery reconciliation or cancel unrelated work. Cancellation checks remain in effect during readback. It reads back ambiguous deliveries without automatically sending another write. Shutdown prevents new admission. A terminal callback may still log an already established result.
+At execution the plugin rechecks capability, identity and interpretation. The coordinator publishes eligible confirmation observations before matching them to a request. Where supported, it applies Invert once to commands and once to interpret observed endpoints. A local refusal before dispatch does not initiate delivery reconciliation or cancel unrelated work. Cancellation checks remain in effect during readback. It reads back ambiguous deliveries without automatically sending another write. Shutdown prevents new admission. A terminal callback may still log an already established result.
 
 ## Accessory behaviour
 
@@ -146,12 +151,15 @@ At execution the plugin rechecks capability, identity and interpretation. The co
 - Blinds accept only those endpoints. DIP 1 suppresses unchanged writes after fresh preflight. DIP 2 allows explicit repeats. An unchanged observation alone cannot confirm an ambiguous repeat. There is no Stop, travel estimate or intermediate position.
 - Binary lights and relays use 0 for Off and 100 for On. Things dimmers use zero for Off and positive brightness for On. On from Off requests 100 unless a positive target is pending. On while lit preserves confirmed brightness. Compatible pending On and brightness requests coalesce. Off replaces an unsent positive target.
 - A relay displays its latest eligible pending target despite older observations. Otherwise it follows controller readback. Rejection or missing confirmation faults the Switch until a valid observation restores availability. Apple Home Display As changes appearance only. No pulse, speed, dimming or independent electrical feedback is available. Physical maintained operation remains unverified.
+- A dedicated fan exposes only Boolean On through a native Fan service. The latest pending target can appear before the controller reports it. The coordinator sends numeric 0 or 100 in one keyed `/setThings` record and confirms a dispatched request only on eligible matching readback. An ambiguous delivery triggers readback without automatic replay or singular fallback. Output feedback cannot prove motor rotation.
 
 ## Accessory lifecycle
 
 One later eligible retry is possible for a proven local construction failure. Once submitted, a registration exception leaves ownership uncertain. The plugin quarantines that identity for the session without retry or speculative removal. Siblings continue. The public API supplies no authoritative attachment or durable cache receipt. A normal return or restore callback can precede an invisible host failure. See [registration diagnostics](diagnostics.md#accessory-registration-and-restoration).
 
-All four native Things families share exclusion authority. An applied Disable setting denies
+Dedicated fans retain the controller-scoped Thing identity and have their own registration family. They do not participate in configuration-driven exclusion. An incompatible cached ownership marker or service layout blocks automatic conversion to a fan.
+
+The four configurable Things families (lights, garages/gates, blinds and relays) share exclusion authority. An applied Disable setting denies
 operation; unregistration additionally requires successful valid system data, a finite
 non-future timestamp younger than 90 seconds, complete valid inventory, matching MID,
 valid explicit saved exclusion, deterministic UUID and unambiguous compatible cached

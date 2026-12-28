@@ -22,6 +22,8 @@ Bring compatible Advantage Air air conditioning systems and the MyPlace ecosyste
 > [!IMPORTANT]
 > **Beta software:** [v4.0.0-beta.4 release notes](https://github.com/mitch7391/homebridge-advantageair/releases/tag/v4.0.0-beta.4). Native v4 is prerelease software, and broader hardware compatibility is still being confirmed. Install only a version announced by the maintainer. [Read the beta testing and backup guidance](https://github.com/mitch7391/homebridge-advantageair/blob/v4.0.0-beta.4/docs/beta1-testing.md) before getting started.
 >
+> **Unpublished Beta 5 development features:** Native MyPlace fans and MyAir zone motion sensors are part of the upcoming Beta 5 development baseline. They are not available in the published Beta 4 release.
+>
 > Share successful installations and problems in the [Beta Testing & Feedback](https://github.com/mitch7391/homebridge-advantageair/discussions/categories/beta-testing-feedback).
 
 ## Supported Control Units
@@ -32,6 +34,12 @@ e-zone · MyAir · MyAir4 · MyAir5
 MyPlace · zone10e · Fujitsu anywAIR
 
 *These systems were supported by the original v3 plugin. Native v4 compatibility is being reconfirmed, with **e-zone** as the primary physically tested system. **zone10** and **MyAir3** were not known to work with v3 and remain unconfirmed. Share your results in [GitHub Discussions](https://github.com/mitch7391/homebridge-advantageair/discussions).*
+
+**MyAir zone motion (Beta 5 development)**
+
+The plugin automatically discovers eligible motion-equipped zones, whether they use temperature or percentage control. Each sensor appears as a separate, read-only Motion Sensor alongside existing zone controls and temperature sensors. No extra configuration is needed.
+
+Controllers with recognised zone motion sensors are polled more frequently to improve responsiveness. Invalid or stale readings become unavailable instead of reporting a false clear. Short events may be missed between observations.
 
 <a id="myplace-extras"></a>
 
@@ -46,10 +54,13 @@ Automatically discovers supported individual MyPlace lights and Things:
 | Garage doors and gates | Garage Door Opener: Open/Closed |
 | Blinds | Window Covering: Open/Closed endpoints only |
 | General-purpose relays | Switch: On/Off |
+| Dedicated fans (Beta 5 development) | Fan: On/Off |
 
-Supported Things can be individually excluded using **Disable Thing**. Garage doors, gates, blinds and general-purpose relays also support **Invert** for installations with reversed command and feedback polarity.
+Things lights, garage doors, gates, blinds and general-purpose relays can be individually excluded using **Disable Thing**. Garage doors, gates, blinds and general-purpose relays also support **Invert** for installations with reversed command and feedback polarity.
 
-**Not currently supported:** Motorised windows, motion sensors, unrecognised MyPlace Things, intermediate blind positioning, blind stop commands, and plugin-managed light groups or scenes. Supported accessories can still be used in Apple Home scenes and automations.
+Dedicated MyPlace fans are discovered automatically. They have no Things settings cards and do not support **Disable Thing** or **Invert**. Once the plugin identifies a dedicated fan, it preserves any matching saved exceptions and ignores them for fan operation.
+
+**Not currently supported:** Dedicated motorised window presentation, standalone MyMonitors sensor accessories, unrecognised MyPlace Things, intermediate blind positioning, blind Stop commands, and plugin-managed light groups or scenes. Supported accessories can still be used in Apple Home scenes and automations.
 
 > [!NOTE]
 > MyPlace support has been exercised with simulated controller data, as shown in the MyPlace examples below; further physical hardware and firmware confirmation is needed. Garage doors, gates, blinds and general-purpose relays reflect controller-reported state, not independent physical position, movement, obstruction or equipment-operation feedback. Keep the manufacturer's normal safety devices and operating procedures in place.
@@ -143,6 +154,12 @@ Save settings and restart the Advantage Air child bridge (or Homebridge if not u
   <img src="./assets/myplace-relay-fan.png" alt="General Relay 2 displayed as a fan and switched on" width="29.90%">
 </p>
 
+### MyPlace Dedicated Fans (Beta 5 development)
+
+A dedicated MyPlace fan provides native On/Off control only. It has no speed, direction or oscillation controls. This accessory is separate from HVAC fan speed, the Fan layout for zone dampers and a general-purpose relay displayed as a fan in Apple Home.
+
+The reported output cannot confirm that the motor is running. Physical testing with dedicated fan hardware is still outstanding.
+
 ## Installation
 
 Getting started with Homebridge Advantage Air:
@@ -152,6 +169,10 @@ Getting started with Homebridge Advantage Air:
 3. **Set up a Child Bridge (optional):** Use Homebridge's built-in Child Bridge feature to run Advantage Air independently of your other plugins.
 4. **Save and restart:** Restart Homebridge or the Child Bridge as prompted to discover your supported accessories.
 5. **Add to Apple Home:** Pair a new Child Bridge using the QR code provided by Homebridge, if needed, then arrange your discovered accessories in Apple Home.
+
+**Planning an upgrade from native Beta 4?** Wait for the Beta 5 release announcement. Before upgrading, back up your Homebridge configuration and storage. Keep your controller settings, bridge identity and accessory cache. You normally won't need to reset pairing or delete the cache.
+
+The plugin should retain compatible accessories and settings and automatically discover eligible fans and motion sensors. Review new accessories and affected automations after upgrading. Controlled testing preserved accessory identities, but Apple Home automation retention remains unverified.
 
 **Upgrading from v3?** Migration is optional. Native v4 is a **separate plugin** and does not automatically migrate existing HomeKit accessories, rooms or automations. Do not replace or uninstall your Cmd4 setup without reading the [v3 Migration Guide](https://github.com/mitch7391/homebridge-advantageair/blob/v4.0.0-beta.4/docs/v3-migration.md).
 
