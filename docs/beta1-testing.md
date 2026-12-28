@@ -92,6 +92,14 @@ Use Node.js 22.10.0 or later in the 22.x series, 24.x or 26.x. Homebridge 1.8.5 
   also passed manual Apple Home checks. Physical MyPlace lights remain a beta
   tester responsibility. Sensorless HAP tests do not prove every physical system.
 
+### Unpublished Beta 5 development baseline
+
+Dedicated MyPlace fans and separate read-only MyAir zone motion sensors are discovered automatically. These additions are unavailable in published Beta 4. For a future upgrade, back up Homebridge configuration and storage first and keep the existing bridge identity and cache.
+
+A controlled upgrade from published Beta 4 on Homebridge 2.4.0 with a synthetic fixture retained all 22 compatible accessories, 46 existing service records and 208 existing characteristic records. One fan and two motion sensors brought the total to 25 after upgrade and again after restart. Configuration stayed unchanged and the inactive timer retained its prepared 60-minute duration. No unexpected controller writes occurred.
+
+Inventories vary by installation. This check established server-side identity continuity. Apple Home automation retention remains unverified.
+
 ## Hardware feedback
 
 For each trial record the exact plugin/Homebridge/Node version, controller model
@@ -99,6 +107,8 @@ and firmware, sensor layout and whether Cmd4/native operation overlapped. Use
 one command at a time first. Report requested value, controller/app readback,
 physical response and elapsed time separately; an accepted HomeKit write is
 not a guarantee of completed physical action.
+
+For future Beta 5 feedback, include the controller model and firmware. Report dedicated fan discovery, command acceptance and changes made outside HomeKit. For zone motion, describe detection duration, reset, repeated movement and behaviour with the zone closed or HVAC off. Include controller responsiveness during sustained faster polling and any observations from Apple Home, Eve or Siri.
 
 - Sensorless: current temperature should equal the observed AC setpoint, not
   ambient temperature. Check Heat/Cool/Off, a target change, fan and a percentage
@@ -187,7 +197,7 @@ AC include sensor/percentage layout and selected MyZone/constant information.
 Remove addresses, controller UIDs, names, locations, PINs and notification tokens.
 Do not post full raw controller dumps or Homebridge backups publicly.
 
-Unsupported features include motorised windows, Things motion sensors, plugin-managed groups and scenes, individual zone thermostats, legacy mode-specific timers and automatic migration of Home arrangements. Siri may confuse linked fan-speed requests with other Fan services. This alone does not establish a controller transport failure.
+Unsupported features include dedicated motorised window presentation, standalone MyMonitors accessories, plugin-managed groups and scenes, individual zone thermostats, legacy mode-specific timers and automatic migration of Home arrangements. Siri may confuse linked fan-speed requests with other Fan services. This alone does not establish a controller transport failure.
 
 <a id="rollback--homebridge-web-ui"></a>
 

@@ -368,3 +368,11 @@ entries. Physical relay and blind behaviour remains unverified.
 The later combined fixture actually presented HVAC and MyPlace together. Increments 4C, 4D and 4D.1 used two controllers, 22 accessories, 26 functional services and three links. MyZone opened the zone, selected the reference and set its target before queued local Things work proceeded. The other controller progressed independently. The tests also covered communication loss, cancellation without replay, fresh operation, exclusion, inversion, registration containment and cache restoration. These checks do not change the earlier exploratory result.
 
 The Node 26 installed-host campaign used loopback HAP and synthetic controllers on Homebridge 2.4.0 and 2.5.1. It did not migrate a real Apple Home pairing. Physical MyPlace and final release qualification remain separate. See [Things discovery](myplace-things-discovery.md).
+
+### Beta 5 development overlays
+
+The [dedicated fan simulator cases](../test/api/fanSimulator.test.mjs) add synthetic numeric DIP 9 Things to disposable copies of the MyPlace Extras fixture. The [zone motion simulator cases](../test/api/zoneMotionSimulator.test.mjs) overlay motion capability and observations on the MyZone fixture. These overlays introduce no managed lab profiles. The default inventories, including the twelve-accessory MyPlace Extras profile, are unchanged.
+
+See [adaptive polling](../test/api/adaptivePolling.test.mjs) and [motion accessory behaviour](../test/accessories/zoneMotion.test.mjs) for focused examples. Combined qualification covered mixed HVAC and MyPlace command ordering, adaptive polling, motion expiry during fan confirmation, ambiguous delivery, isolation between controllers and registration failure containment. An isolated installed host also exercised direct migration from published Beta 4, restart with continuous storage and shutdown cleanup.
+
+These synthetic checks cannot establish physical motor operation, genuine controller motion enumeration or sustained physical controller tolerance of faster polling.
