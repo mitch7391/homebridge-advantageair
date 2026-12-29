@@ -26,6 +26,9 @@ export type ThermostatTemperaturePlan = {
   patch: {
     info: { setTemp: number };
     zones?: Record<string, { setTemp: number }>;
+  } | {
+    info?: never;
+    zones: Record<string, { setTemp: number }>;
   };
 };
 
@@ -55,48 +58,90 @@ export function planThermostatMode(aircon: AirconData, mode: ThermostatMode): Th
   };
 }
 
-/**
- * Legacy target-temperature behaviour: update the main target plus the active
- * myZone, or all temperature-controlled zones when myZone is disabled.
- * The coordinator must replan against fresh addressing before dispatch.
- */
-export function planThermostatTemperature(aircon: AirconData, temperature: number): ThermostatTemperaturePlan {
-  if (typeof temperature !== 'number' || !Number.isInteger(temperature)
-    || temperature < 16 || temperature > 32) {
+/** Capability is independent of the current measurement, sensor error and damper state. */
+export function temperatureZone(aircon: AirconData, key: string): boolean {
+  const zone = aircon.zones[key];
+  if (!zone || typeof zone.type !== 'number' || !Number.isInteger(zone.type) || zone.type < 0) {
+    throw new ThermostatCommandError('Zone temperature-control capability is unavailable.');
+  }
+  if (zone.type === 0) {
+    return false;
+  }
+  if (!/^z\d+$/.test(key)) {
+    throw new ThermostatCommandError('Temperature-control zone addressing is invalid.');
+  }
+  return true;
+}
+
+export function validTarget(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 16 && value <= 32;
+}
+
+export function zoneTarget(aircon: AirconData, key: string): number {
+  const zone = aircon.zones[key];
+  if (!temperatureZone(aircon, key) || !validTarget(zone.setTemp)
+    || typeof zone.number !== 'number' || !Number.isSafeInteger(zone.number) || zone.number <= 0
+    || Object.values(aircon.zones).filter(other => other.number === zone.number).length !== 1) {
+    throw new ThermostatCommandError('Individual zone target or address is unavailable.');
+  }
+  return zone.setTemp;
+}
+
+type TemperatureScope = { zoneKey: string } | { excluded: ReadonlySet<string> };
+
+/** Omitted scope retains central propagation. Plan the complete intended set, including matching fields. */
+export function planThermostatTemperature(
+  aircon: AirconData, temperature: number, scope?: TemperatureScope,
+): ThermostatTemperaturePlan {
+  if (!validTarget(temperature)) {
     throw new ThermostatCommandError('Target temperature must be a whole number from 16 to 32 degrees Celsius.');
   }
-  const myZone = aircon.info.myZone;
-  if (typeof myZone !== 'number' || !Number.isInteger(myZone) || myZone < 0) {
+  const { myZone, noOfZones } = aircon.info;
+  if (typeof myZone !== 'number' || !Number.isSafeInteger(myZone) || myZone < 0) {
     throw new ThermostatCommandError('Temperature-control zone selection is unavailable.');
   }
-
   const entries = Object.entries(aircon.zones);
-  const selected = myZone > 0
-    ? entries.filter(([, zone]) => zone.number === myZone)
-    : entries;
-  if (myZone > 0 && selected.length !== 1) {
-    throw new ThermostatCommandError('The active myZone cannot be identified uniquely.');
+  if (noOfZones !== undefined && noOfZones !== entries.length) {
+    throw new ThermostatCommandError('Temperature-control zone inventory is incomplete.');
+  }
+  const selected = myZone > 0 ? entries.filter(([, zone]) => zone.number === myZone) : entries;
+  if (myZone > 0) {
+    if (selected.length !== 1) {
+      throw new ThermostatCommandError('The active myZone cannot be identified uniquely.');
+    }
+    if (!temperatureZone(aircon, selected[0][0])) {
+      throw new ThermostatCommandError('The active myZone does not support temperature control.');
+    }
   }
 
+  if (scope && 'zoneKey' in scope) {
+    const current = zoneTarget(aircon, scope.zoneKey);
+    if (myZone === 0 || selected[0][0] !== scope.zoneKey) {
+      return current === temperature ? { kind: 'unchanged', requestedTemperature: temperature } : {
+        kind: 'command', requestedTemperature: temperature,
+        patch: { zones: { [scope.zoneKey]: { setTemp: temperature } } },
+      };
+    }
+    // A request for the active reference uses the same combined patch as a central request.
+  }
+
+  // Existing reference selection can preserve fractional controller targets.
+  const observed = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 16 && value <= 32;
+  if (!observed(aircon.info.setTemp)) {
+    throw new ThermostatCommandError('Central target is unavailable.');
+  }
   const targets: Record<string, { setTemp: number }> = {};
   let unchanged = aircon.info.setTemp === temperature;
   for (const [key, zone] of selected) {
-    if (typeof zone.type !== 'number' || !Number.isInteger(zone.type) || zone.type < 0) {
-      throw new ThermostatCommandError('Zone temperature-control capability is unavailable.');
-    }
-    if (zone.type === 0) {
-      if (myZone > 0) {
-        throw new ThermostatCommandError('The active myZone does not support temperature control.');
-      }
+    if (!temperatureZone(aircon, key) || (myZone === 0 && scope && 'excluded' in scope && scope.excluded.has(key))) {
       continue;
     }
-    if (!/^z\d+$/.test(key)) {
-      throw new ThermostatCommandError('Temperature-control zone addressing is invalid.');
+    if (!observed(zone.setTemp)) {
+      throw new ThermostatCommandError('A zone target is unavailable.');
     }
     targets[key] = { setTemp: temperature };
     unchanged = unchanged && zone.setTemp === temperature;
   }
-
   if (unchanged) {
     return { kind: 'unchanged', requestedTemperature: temperature };
   }
