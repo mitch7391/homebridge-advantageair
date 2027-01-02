@@ -1,3 +1,5 @@
+> **Prereleases only.** This historical workflow remains specific to the beta branch. For stable 4.0.0 use [package readiness](package-readiness.md).
+
 # Maintainer public-beta publication and tag gates
 
 ## Beta 1 publication record

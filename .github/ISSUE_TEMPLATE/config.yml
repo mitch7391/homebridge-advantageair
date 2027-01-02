@@ -6,6 +6,6 @@ contact_links:
   - name: Ideas and feature requests
     url: https://github.com/mitch7391/homebridge-advantageair/discussions/categories/ideas-feature-requests
     about: Share what you would like to do and why it would help. Early ideas are welcome.
-  - name: Native v4 compatibility and beta feedback
+  - name: Native prerelease feedback
     url: https://github.com/mitch7391/homebridge-advantageair/discussions/categories/beta-testing-feedback
-    about: Tell us what works, what does not, and what you have not tested. Successful installations help too!
+    about: For beta builds, tell us what works, what does not, and what you have not tested. Successful installations help too!

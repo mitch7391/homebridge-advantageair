@@ -183,7 +183,7 @@ Disable affects this plugin only. It does not isolate equipment from other contr
 
 ## Qualification and history
 
-The 4B registration correction protects current callback bindings. The terminal observer investigation found no additional controller operations. Combined 4C and installed 4D/4D.1 checks demonstrated simultaneous operation. Node 26 checks used synthetic controllers. See [lab evidence](developer-lab.md#combined-qualification), [API notes](advantage-air-api.md#myplace-things) and [hardware feedback](beta1-testing.md#hardware-feedback). Physical MyPlace and final release qualification remain outstanding.
+The 4B registration correction protects current callback bindings. The terminal observer investigation found no additional controller operations. Combined 4C and installed 4D/4D.1 checks demonstrated simultaneous operation. Node 26 checks used synthetic controllers. See [lab evidence](developer-lab.md#combined-qualification), [API notes](advantage-air-api.md#myplace-things) and [hardware feedback](installation-and-compatibility.md#hardware-feedback). Beta 4 integration used simulated MyPlace devices. Physical MyPlace qualification remains open.
 
 ## Historical appendix
 
@@ -252,7 +252,7 @@ changes retain the old service unavailable, rather than attaching incompatible
 handlers. A controller replacement MID has independent identities and overrides.
 
 Simulator coverage is synthetic. Firmware endpoint support, DIP 4/5 readback timing,
-percentage granularity and any real duplicate representation remain beta-test topics.
+percentage granularity and any real duplicate representation remain open hardware questions.
 References: Home Assistant core 2026.11.0 advantage_air/light.py and entity.py;
 Bre77/advantage_air c95838c17c7619b4eccb44d18b731752daa87316. The native integer
 validator deliberately avoids the Python client's bool/int equality conversion.
@@ -276,7 +276,7 @@ Invalid, partial, missing or stale observations retain existing accessories unav
 Only authoritative explicit exclusions remove them. Numeric DIP 8 relays use
 the separate native Switch implementation described below. Existing myLights behaviour is unchanged.
 Production command admission uses saved settings, never the custom UI draft.
-DIP 10 firmware behaviour and physical readback timing remain beta validation topics.
+DIP 10 firmware behaviour and physical readback timing remain open hardware questions.
 The foundation below remains shared by runtime eligibility and read-only UI discovery.
 
 ### MyPlace Things discovery foundation (unreleased)
@@ -482,7 +482,7 @@ scene and automation associations are not guaranteed to return.
 
 Things exclusion authority was corrected for garage/gate and Things lights in
 3E.2A, and unified with Blinds and Relays in 3E.2B, including continuous saved
-exclusion recovery. Combined integration remains outstanding. Retain the shared
+exclusion recovery. Combined integration was pending at that checkpoint. Retain the shared
 confirmation observer-ordering observation for targeted final integration review;
 distinguish intermediate and final evidence fingerprints.
 Node 26 qualification and the packaged-runtime filesystem-write audit remain later
@@ -522,7 +522,6 @@ restores availability and reports the controller state. No independent physical
 equipment feedback is available.
 
 The [Extras lab results](developer-lab.md#general-relay-commissioning) cover
-automated and owner-led simulator checks. Physical Blind and Relay qualification,
-combined Beta 4 integration and release qualification remain outstanding.
+automated and owner-led simulator checks. Beta 4 subsequently integrated these controls. Physical Blind and Relay qualification remains outstanding.
 
 </details>

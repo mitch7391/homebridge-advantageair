@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import test from 'node:test';
-import { URL } from 'node:url';
 import { assertBetaPackage, assertBetaPublication } from '../../dev/beta-policy.mjs';
 
-const current = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
+const current = Object.freeze({
+  name: 'homebridge-advantageair', version: '4.0.0-beta.4', private: false,
+  publishConfig: Object.freeze({ tag: 'beta', registry: 'https://registry.npmjs.org/' }),
+});
 const release = () => ({ ...globalThis.structuredClone(current), private: false });
 const environment = () => ({
   AA_BETA_RELEASE_PACKAGE: current.name,
@@ -45,11 +46,6 @@ test('initial publication still refuses latest despite the separately authorised
     assert.throws(() => assertBetaPublication(release(), { ...environment(), npm_config_tag: tag }));
   }
   assert.throws(() => assertBetaPublication(release(), { ...environment(), npm_config_registry: 'https://example.invalid/' }));
-});
-
-test('npm hooks keep the guard first, package validation before publishing, and clean builds on pack', () => {
-  assert.equal(current.scripts.prepublishOnly, 'node dev/beta-policy.mjs && npm run lint && npm run check:package');
-  assert.equal(current.scripts.prepack, 'npm run build');
 });
 
 test('wrong package acknowledgement and bypass flags are refused', () => {

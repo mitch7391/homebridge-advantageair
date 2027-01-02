@@ -1,6 +1,6 @@
 import { compatibilityFixture, inventorySummary, until as pollUntil } from './discovery-check.mjs';
 import assert from 'node:assert/strict';
-import { assertBetaPackage } from '../beta-policy.mjs';
+import { assertStablePackage } from '../stable-policy.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -132,7 +132,7 @@ try {
   const pkg = read(path.join(home, 'package/package.json'));
   assert.equal(pkg.name, name);
   assert.equal(pkg.version, read(path.join(root, 'package.json')).version);
-  assertBetaPackage(pkg);
+  assertStablePackage(pkg);
   report.plugin = pkg.version;
   fs.writeFileSync(path.join(home, 'package.json'), '{"name":"aa-hb1-consumer","private":true}\n');
   run(process.execPath, [process.env.npm_execpath, 'install', '--save-exact', '--omit=dev', '--no-audit', '--no-fund',

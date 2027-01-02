@@ -2,9 +2,9 @@
   "name": "homebridge-advantageair",
   "displayName": "Homebridge Advantage Air",
   "type": "module",
-  "version": "4.0.0-beta.4",
+  "version": "4.0.0",
   "private": false,
-  "description": "Public beta: native Homebridge integration for Advantage Air air conditioning and MyPlace lights, garage doors, gates, blinds and relays. Review beta guidance before installation.",
+  "description": "Native Homebridge integration for Advantage Air air conditioning and MyPlace lights, garage doors, gates, blinds and relays.",
   "author": "mitch7391",
   "funding": [
     {
@@ -51,6 +51,7 @@
     "docs/v3-migration.md",
     "docs/native-package-transition.md",
     "docs/beta1-testing.md",
+    "docs/installation-and-compatibility.md",
     "dist/**/*.js",
     "dist/**/*.d.ts",
     "dist/**/*.js.map",
@@ -67,7 +68,7 @@
   "scripts": {
     "build": "rimraf ./dist && tsc",
     "lint": "eslint . --max-warnings=0",
-    "prepublishOnly": "node dev/beta-policy.mjs && npm run lint && npm run check:package",
+    "prepublishOnly": "node dev/stable-policy.mjs && npm run lint && npm run check:package",
     "simulator:start": "node dev/lab/lab.mjs simulator start",
     "simulator:stop": "node dev/lab/lab.mjs simulator stop",
     "simulator:status": "node dev/lab/lab.mjs simulator status",
@@ -98,7 +99,7 @@
     "typescript-eslint": "^8.67.0"
   },
   "publishConfig": {
-    "tag": "beta",
+    "tag": "latest",
     "registry": "https://registry.npmjs.org/"
   },
   "dependencies": {

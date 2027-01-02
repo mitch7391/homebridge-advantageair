@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./assets/settings-header.png" alt="Homebridge and Advantage Air" width="640">
+  <img src="https://raw.githubusercontent.com/mitch7391/homebridge-advantageair/cb1c465bafdb51c175ca9eb5b4b6acb09be261a2/assets/settings-header.png" alt="Homebridge and Advantage Air" width="640">
 </p>
 
 <h1 align="center">Homebridge Advantage Air</h1>
@@ -9,8 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://www.npmjs.com/package/homebridge-advantageair"><img src="https://img.shields.io/npm/v/homebridge-advantageair/beta?label=npm%20beta" alt="npm beta version"></a>
-  <img src="https://img.shields.io/badge/status-beta%20software-blue" alt="Beta software">
+  <a href="https://www.npmjs.com/package/homebridge-advantageair"><img src="https://img.shields.io/npm/v/homebridge-advantageair/latest?label=npm%20latest" alt="npm latest version"></a>
   <a href="https://www.paypal.com/donate/?business=FWN5P4BP7NJT4&no_recurring=1&item_name=Shout+me+a+coffee+%3A%29&currency_code=AUD"><img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-Donate-orange" alt="Buy Me a Coffee"></a>
   <a href="https://github.com/mitch7391/homebridge-advantageair/discussions"><img src="https://img.shields.io/badge/GitHub-Discussions-blue?logo=github" alt="GitHub Discussions"></a>
 </p>
@@ -20,9 +19,9 @@ Bring compatible Advantage Air air conditioning systems and the MyPlace ecosyste
 *This is an independent community project and is not affiliated with or endorsed by Advantage Air.*
 
 > [!IMPORTANT]
-> **Beta software:** [v4.0.0-beta.4 release notes](https://github.com/mitch7391/homebridge-advantageair/releases/tag/v4.0.0-beta.4). Native v4 is prerelease software, and broader hardware compatibility is still being confirmed. Install only a version announced by the maintainer. [Read the beta testing and backup guidance](https://github.com/mitch7391/homebridge-advantageair/blob/v4.0.0-beta.4/docs/beta1-testing.md) before getting started.
+> **Stable 4.0.0 candidate.** Wait for the release announcement before installing 4.0.0. Read the [installation, backup and rollback guide](docs/installation-and-compatibility.md) first.
 >
-> Share successful installations and problems in the [Beta Testing & Feedback](https://github.com/mitch7391/homebridge-advantageair/discussions/categories/beta-testing-feedback).
+> Share compatibility reports in [Discussions](https://github.com/mitch7391/homebridge-advantageair/discussions) and report reproducible defects in [Issues](https://github.com/mitch7391/homebridge-advantageair/issues).
 
 ## Supported Control Units
 
@@ -61,7 +60,7 @@ Supported Things can be individually excluded using **Disable Thing**. Garage do
 *Native thermostat with linked fan-speed control.*
 
 <p align="center">
-  <img src="./assets/aircon-thermostat-control-interface.png" alt="Advantage Air thermostat with linked fan-speed control in Apple Home" width="32.50%">
+  <img src="https://raw.githubusercontent.com/mitch7391/homebridge-advantageair/cb1c465bafdb51c175ca9eb5b4b6acb09be261a2/assets/aircon-thermostat-control-interface.png" alt="Advantage Air thermostat with linked fan-speed control in Apple Home" width="32.50%">
 </p>
 
 ### Zone Control
@@ -69,9 +68,9 @@ Supported Things can be individually excluded using **Disable Thing**. Garage do
 *With temperature sensors and without temperature sensors.*
 
 <p align="left">
-  <img src="./assets/zone-with-sensors.png" alt="Zone control with temperature sensors" width="27.33%">
-  <img src="./assets/zone-without-sensors.png" alt="Sensorless percentage-based zone control" width="27.59%">
-  <img src="./assets/zone-percentage-control.png" alt="Adjustable percentage zone in Apple Home" width="29.88%">
+  <img src="https://raw.githubusercontent.com/mitch7391/homebridge-advantageair/cb1c465bafdb51c175ca9eb5b4b6acb09be261a2/assets/zone-with-sensors.png" alt="Zone control with temperature sensors" width="27.33%">
+  <img src="https://raw.githubusercontent.com/mitch7391/homebridge-advantageair/cb1c465bafdb51c175ca9eb5b4b6acb09be261a2/assets/zone-without-sensors.png" alt="Sensorless percentage-based zone control" width="27.59%">
+  <img src="https://raw.githubusercontent.com/mitch7391/homebridge-advantageair/cb1c465bafdb51c175ca9eb5b4b6acb09be261a2/assets/zone-percentage-control.png" alt="Adjustable percentage zone in Apple Home" width="29.88%">
 </p>
 
 #### Optional Zone Layouts
@@ -93,15 +92,15 @@ Save settings and restart the Advantage Air child bridge (or Homebridge if not u
 > [!WARNING]
 > Before changing zone control types or temperature linking, record affected Apple Home scenes and automations with screenshots or notes. Changes can remove affected scene and automation actions; scenes containing only affected zones may be deleted. Switching back does not automatically restore them.
 >
-> Back up Homebridge to protect its configuration and pairing/storage data. This does not back up or guarantee restoration of Apple Home room assignments, scenes or automations. Accessory identities, pairing and rooms were preserved in the documented physical e-zone tests, but cannot be guaranteed for every installation. See the [layout and migration guidance](https://github.com/mitch7391/homebridge-advantageair/blob/v4.0.0-beta.4/docs/v3-migration.md#zone-layout-options) and [hardware evidence and limitations](https://github.com/mitch7391/homebridge-advantageair/blob/v4.0.0-beta.4/docs/beta1-testing.md).
+> Back up Homebridge to protect its configuration and pairing/storage data. This does not back up or guarantee restoration of Apple Home room assignments, scenes or automations. Accessory identities, pairing and rooms were preserved in the documented physical e-zone tests, but cannot be guaranteed for every installation. See the [layout and migration guidance](docs/v3-migration.md#zone-layout-options) and [hardware evidence and limitations](docs/installation-and-compatibility.md).
 
 ### Additional Controls
 
 *Grouped MyZone selection and the native countdown timer.*
 
 <p align="left">
-  <img src="./assets/aircon-myzone-overview.png" alt="Grouped MyZone selection switches in Apple Home" width="29.90%">
-  <img src="./assets/aircon-timer-control.png" alt="Native air conditioning timer with adjustable duration" width="29.90%">
+  <img src="https://raw.githubusercontent.com/mitch7391/homebridge-advantageair/cb1c465bafdb51c175ca9eb5b4b6acb09be261a2/assets/aircon-myzone-overview.png" alt="Grouped MyZone selection switches in Apple Home" width="29.90%">
+  <img src="https://raw.githubusercontent.com/mitch7391/homebridge-advantageair/cb1c465bafdb51c175ca9eb5b4b6acb09be261a2/assets/aircon-timer-control.png" alt="Native air conditioning timer with adjustable duration" width="29.90%">
 </p>
 
 ### MyPlace Lighting
@@ -109,9 +108,9 @@ Save settings and restart the Advantage Air child bridge (or Homebridge if not u
 *Individual relay lights (On/Off) and dimmer lights (Brightness).*
 
 <p align="left">
-  <img src="./assets/myplace-lights-overview.png" alt="MyPlace lighting accessories in Apple Home" width="29.88%">
-  <img src="./assets/myplace-dimmer-light-control.png" alt="MyPlace dimmer light control at 35%" width="29.89%">
-  <img src="./assets/myplace-relay-light-control.png" alt="MyPlace relay light switched on" width="29.89%">
+  <img src="https://raw.githubusercontent.com/mitch7391/homebridge-advantageair/cb1c465bafdb51c175ca9eb5b4b6acb09be261a2/assets/myplace-lights-overview.png" alt="MyPlace lighting accessories in Apple Home" width="29.88%">
+  <img src="https://raw.githubusercontent.com/mitch7391/homebridge-advantageair/cb1c465bafdb51c175ca9eb5b4b6acb09be261a2/assets/myplace-dimmer-light-control.png" alt="MyPlace dimmer light control at 35%" width="29.89%">
+  <img src="https://raw.githubusercontent.com/mitch7391/homebridge-advantageair/cb1c465bafdb51c175ca9eb5b4b6acb09be261a2/assets/myplace-relay-light-control.png" alt="MyPlace relay light switched on" width="29.89%">
 </p>
 
 ### MyPlace Garage Doors and Gates
@@ -119,9 +118,9 @@ Save settings and restart the Advantage Air child bridge (or Homebridge if not u
 *Native garage door controls for supported garage doors and gates. Both can be individually inverted where required.*
 
 <p align="left">
-  <img src="./assets/myplace-garage-gate-overview.png" alt="Driveway gate open and garage door closed in Apple Home" width="29.88%">
-  <img src="./assets/myplace-gate-control.png" alt="Driveway gate control showing closed" width="29.90%">
-  <img src="./assets/myplace-garage-control.png" alt="Garage door control showing closed" width="29.90%">
+  <img src="https://raw.githubusercontent.com/mitch7391/homebridge-advantageair/cb1c465bafdb51c175ca9eb5b4b6acb09be261a2/assets/myplace-garage-gate-overview.png" alt="Driveway gate open and garage door closed in Apple Home" width="29.88%">
+  <img src="https://raw.githubusercontent.com/mitch7391/homebridge-advantageair/cb1c465bafdb51c175ca9eb5b4b6acb09be261a2/assets/myplace-gate-control.png" alt="Driveway gate control showing closed" width="29.90%">
+  <img src="https://raw.githubusercontent.com/mitch7391/homebridge-advantageair/cb1c465bafdb51c175ca9eb5b4b6acb09be261a2/assets/myplace-garage-control.png" alt="Garage door control showing closed" width="29.90%">
 </p>
 
 ### MyPlace Blinds
@@ -129,8 +128,8 @@ Save settings and restart the Advantage Air child bridge (or Homebridge if not u
 *Native window covering controls with open and closed endpoints. Intermediate positions and physical movement feedback are not supported.*
 
 <p align="left">
-  <img src="./assets/myplace-blind-closed.png" alt="Bedroom blind closed in Apple Home" width="29.88%">
-  <img src="./assets/myplace-blind-open.png" alt="Living room blind open in Apple Home" width="29.88%">
+  <img src="https://raw.githubusercontent.com/mitch7391/homebridge-advantageair/cb1c465bafdb51c175ca9eb5b4b6acb09be261a2/assets/myplace-blind-closed.png" alt="Bedroom blind closed in Apple Home" width="29.88%">
+  <img src="https://raw.githubusercontent.com/mitch7391/homebridge-advantageair/cb1c465bafdb51c175ca9eb5b4b6acb09be261a2/assets/myplace-blind-open.png" alt="Living room blind open in Apple Home" width="29.88%">
 </p>
 
 ### MyPlace General-Purpose Relays
@@ -138,37 +137,37 @@ Save settings and restart the Advantage Air child bridge (or Homebridge if not u
 *General-purpose relays are exposed as native Switch services. Use the **Display As** option in Apple Home accessory settings to display a relay as a Light or Fan where appropriate, without changing the plugin configuration. Control remains binary On/Off; changing the display does not add dimming or speed control.*
 
 <p align="left">
-  <img src="./assets/myplace-relay-overview.png" alt="Both general-purpose relays on, displayed as a light and a fan" width="29.88%">
-  <img src="./assets/myplace-relay-light.png" alt="General Relay 1 displayed as a light and switched on" width="29.88%">
-  <img src="./assets/myplace-relay-fan.png" alt="General Relay 2 displayed as a fan and switched on" width="29.90%">
+  <img src="https://raw.githubusercontent.com/mitch7391/homebridge-advantageair/cb1c465bafdb51c175ca9eb5b4b6acb09be261a2/assets/myplace-relay-overview.png" alt="Both general-purpose relays on, displayed as a light and a fan" width="29.88%">
+  <img src="https://raw.githubusercontent.com/mitch7391/homebridge-advantageair/cb1c465bafdb51c175ca9eb5b4b6acb09be261a2/assets/myplace-relay-light.png" alt="General Relay 1 displayed as a light and switched on" width="29.88%">
+  <img src="https://raw.githubusercontent.com/mitch7391/homebridge-advantageair/cb1c465bafdb51c175ca9eb5b4b6acb09be261a2/assets/myplace-relay-fan.png" alt="General Relay 2 displayed as a fan and switched on" width="29.90%">
 </p>
 
 ## Installation
 
 Getting started with Homebridge Advantage Air:
 
-1. **Install the plugin:** Search for `homebridge-advantageair` in the Homebridge UI and install the announced beta version.
+1. **Install the plugin:** Search for `homebridge-advantageair` in the Homebridge UI and install the exact announced version.
 2. **Configure your controller:** Enter your Advantage Air controller's IP address and choose a name for your system. The API port is normally 2025 (10211 for Fujitsu anywAIR). A reserved controller IP address is recommended.
 3. **Set up a Child Bridge (optional):** Use Homebridge's built-in Child Bridge feature to run Advantage Air independently of your other plugins.
 4. **Save and restart:** Restart Homebridge or the Child Bridge as prompted to discover your supported accessories.
 5. **Add to Apple Home:** Pair a new Child Bridge using the QR code provided by Homebridge, if needed, then arrange your discovered accessories in Apple Home.
 
-**Upgrading from v3?** Migration is optional. Native v4 is a **separate plugin** and does not automatically migrate existing HomeKit accessories, rooms or automations. Do not replace or uninstall your Cmd4 setup without reading the [v3 Migration Guide](https://github.com/mitch7391/homebridge-advantageair/blob/v4.0.0-beta.4/docs/v3-migration.md).
+**Upgrading from v3?** Migration is optional. Native v4 is a **separate plugin** and does not automatically migrate existing HomeKit accessories, rooms or automations. Do not replace or uninstall your Cmd4 setup without reading the [v3 Migration Guide](docs/v3-migration.md).
 
-**Compatibility:** Native v4 requires Node.js 22.10.0 or later in the 22.x series, 24.x or 26.x and Homebridge 1.8.5 or later in the 1.x series, or Homebridge 2.x. The selected Homebridge version and its dependencies must also support your Node.js version. Check the [beta testing guide](https://github.com/mitch7391/homebridge-advantageair/blob/v4.0.0-beta.4/docs/beta1-testing.md) for exact versions, backups and known limitations.
+**Compatibility:** Native v4 requires Node.js 22.10.0 or later in the 22.x series, 24.x or 26.x and Homebridge 1.8.5 or later in the 1.x series, or Homebridge 2.x. The selected Homebridge version and its dependencies must also support your Node.js version. Check the [installation guide](docs/installation-and-compatibility.md) for exact versions, backups and known limitations.
 
 ## Further Notes
 
-For additional configuration information, troubleshooting and compatibility details, please visit the [Wiki](https://github.com/mitch7391/homebridge-advantageair/wiki) and [Documentation](https://github.com/mitch7391/homebridge-advantageair/tree/v4.0.0-beta.4/docs).
+For additional configuration information, troubleshooting and compatibility details, please visit the [Wiki](https://github.com/mitch7391/homebridge-advantageair/wiki) and [Documentation](https://github.com/mitch7391/homebridge-advantageair/tree/cb1c465bafdb51c175ca9eb5b4b6acb09be261a2/docs).
 
 **Useful Guides:**
 
-- [Getting Started & Beta Testing](https://github.com/mitch7391/homebridge-advantageair/blob/v4.0.0-beta.4/docs/beta1-testing.md)
-- [Migrating from v3](https://github.com/mitch7391/homebridge-advantageair/blob/v4.0.0-beta.4/docs/v3-migration.md)
-- [Diagnostics & Troubleshooting](https://github.com/mitch7391/homebridge-advantageair/blob/v4.0.0-beta.4/docs/diagnostics.md)
+- [Installation and compatibility](docs/installation-and-compatibility.md)
+- [Migrating from v3](docs/v3-migration.md)
+- [Diagnostics & Troubleshooting](https://github.com/mitch7391/homebridge-advantageair/blob/cb1c465bafdb51c175ca9eb5b4b6acb09be261a2/docs/diagnostics.md)
 
 > [!NOTE]
-> This is a community-driven beta. Some historically supported controller configurations and physical MyPlace devices still need real-world confirmation. Keep your original controller app available and follow the manufacturer's normal operating safeguards.
+> Some historically supported controller configurations and physical MyPlace devices still need real-world confirmation. Keep your original controller app available and follow the manufacturer's normal operating safeguards.
 
 ## How You Can Help
 
@@ -199,8 +198,8 @@ This project wouldn't be where it is today without the kindness, knowledge and c
 
 A heartfelt thank you also goes to everyone who has tested, contributed, shared feedback or simply enjoyed using the plugin over the years. Your support has made this project a genuinely rewarding experience.
 
-For a look back at the original Cmd4-based implementation and its history, see the [v3 README](https://github.com/mitch7391/homebridge-advantageair/blob/v4.0.0-beta.4/README-v3.md).
+For a look back at the original Cmd4-based implementation and its history, see the [v3 README](https://github.com/mitch7391/homebridge-advantageair/blob/cb1c465bafdb51c175ca9eb5b4b6acb09be261a2/README-v3.md).
 
 ## Licence
 
-This project is distributed under the [MIT Licence](https://github.com/mitch7391/homebridge-advantageair/blob/v4.0.0-beta.4/LICENSE).
+This project is distributed under the [MIT Licence](https://github.com/mitch7391/homebridge-advantageair/blob/cb1c465bafdb51c175ca9eb5b4b6acb09be261a2/LICENSE).

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { assertBetaPackage } from './beta-policy.mjs';
+import { assertStablePackage } from './stable-policy.mjs';
 import { localPackageCheckOptions } from './package-check-options.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -58,7 +58,7 @@ try {
   const manifest = read(path.join(root, 'package.json'));
   assert.equal(packed.name, manifest.name);
   assert.equal(packed.version, manifest.version);
-  assertBetaPackage(manifest);
+  assertStablePackage(manifest);
   assert.equal(manifest.license, 'MIT');
   assert.equal(manifest.author, 'mitch7391');
   assert.deepEqual(manifest.dependencies, { '@homebridge/plugin-ui-utils': '2.2.7' });
@@ -67,7 +67,7 @@ try {
     'package.json', 'README.md', 'config.schema.json',
     'LICENSE', 'LICENSE.homebridge-template', 'TEMPLATE_SOURCE.txt',
     'assets/README.md', 'assets/settings-header.png', 'assets/settings-header.svg', 'docs/v3-migration.md',
-    'docs/native-package-transition.md', 'docs/beta1-testing.md',
+    'docs/native-package-transition.md', 'docs/beta1-testing.md', 'docs/installation-and-compatibility.md',
     'homebridge-ui/server.js', 'homebridge-ui/discovery-service.mjs',
     'homebridge-ui/public/index.html', 'homebridge-ui/public/app.mjs',
     'homebridge-ui/public/draft.mjs', 'homebridge-ui/public/discovery.mjs',

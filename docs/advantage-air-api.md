@@ -114,7 +114,7 @@ alongside the observations where available.
 
 Treat **0% separately from Off**. Normal Off remains `state:off`; do not redesign
 the plugin around `value:0` unless later real-hardware evidence requires it.
-These are pending beta hardware checks, not simulator-confirmed capabilities.
+These are pending hardware checks, not simulator-confirmed capabilities.
 No implementation change or new validation run is required by this decision.
 
 ## Implementation rules
@@ -140,4 +140,4 @@ One client and coordinator per controller share polling, serial command executio
 
 Commands require fresh observations, a compatible capability and the current accessory binding. The plugin rechecks saved inversion before dispatch. It retains established accessories as unavailable when observations are incomplete or incompatible. Shutdown cancels queued work. A Boolean `false` explicitly rejects a write. The plural Things endpoint also recognises `{"ack":false}`. The singular and ordinary light endpoints do not apply that object rule.
 
-Use Apple Home scenes and automations with the exposed accessories. The plugin does not manage controller groups or scenes, motorised windows or motion sensors. The maintainer tested e-zone AC on hardware. Combined Homebridge 1 and 2 tests used simulated controllers. See [hardware feedback](beta1-testing.md#hardware-feedback) and [Things discovery](myplace-things-discovery.md).
+Use Apple Home scenes and automations with the exposed accessories. The plugin does not manage controller groups or scenes, motorised windows or motion sensors. The maintainer tested e-zone AC on hardware. Combined Homebridge 1 and 2 tests used simulated controllers. See [hardware feedback](installation-and-compatibility.md#hardware-feedback) and [Things discovery](myplace-things-discovery.md).

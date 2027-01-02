@@ -242,7 +242,9 @@ Stop the active profile before starting another. A Homebridge-only restart
 preserves simulator state; a fresh simulator start reloads the selected fixture.
 Without `--profile`, the existing percentage/MyZone workflow is unchanged.
 
-## Garage/gate acceptance (not yet physically beta validated)
+<a id="garagegate-acceptance-not-yet-physically-beta-validated"></a>
+
+## Garage/gate acceptance (physical validation pending)
 
 Use the existing myplace-extras profile and ownership checks above. Do not start it
 alongside another profile: ports are shared. Preserve its existing storage and pairing.

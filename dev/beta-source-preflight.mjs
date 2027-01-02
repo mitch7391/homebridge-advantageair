@@ -6,6 +6,7 @@ import console from 'node:console';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { assertStablePackage } from './stable-policy.mjs';
 import { assertBetaPackage } from './beta-policy.mjs';
 
 // Use the trusted installed npm selected for publication, never a downloaded package.
@@ -23,7 +24,9 @@ export async function prepareNpmMetadata(root, npmCli) {
   return { metadata: content, npmVersion: npmPackage.version };
 }
 
-export async function checkReleaseCheckout(root, commit, npmCli, { prepare = prepareNpmMetadata } = {}) {
+export async function checkReleaseCheckout(root, commit, npmCli, { prepare = prepareNpmMetadata, channel = 'beta' } = {}) {
+  assert.ok(channel === 'beta' || channel === 'stable', 'Unknown release channel.');
+  const checkPackage = channel === 'stable' ? assertStablePackage : assertBetaPackage;
   assert.match(commit ?? '', /^[0-9a-f]{40}$/, 'Require the independently approved full commit SHA.');
   root = fs.realpathSync(root);
   const dotGit = path.join(root, '.git');
@@ -44,11 +47,11 @@ export async function checkReleaseCheckout(root, commit, npmCli, { prepare = pre
   const filename = path.join(root, 'package.json');
   const before = fs.readFileSync(filename);
   const manifest = JSON.parse(before);
-  assertBetaPackage(manifest);
+  checkPackage(manifest);
   assert.equal(manifest.private, false, 'Publication remains disabled.');
   assert.ok(!Object.hasOwn(manifest, 'gitHead'), 'Do not supply gitHead in package.json; verify npm generates it.');
   const { metadata, npmVersion } = await prepare(root, npmCli);
-  assertBetaPackage(metadata);
+  checkPackage(metadata);
   assert.equal(metadata.name, manifest.name);
   assert.equal(metadata.version, manifest.version);
   assert.equal(metadata.private, false);
@@ -59,7 +62,9 @@ export async function checkReleaseCheckout(root, commit, npmCli, { prepare = pre
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  assert.equal(process.argv.length, 5, 'Usage: node dev/beta-source-preflight.mjs <checkout> <approved-sha> <installed-npm-cli.js>');
-  console.log(await checkReleaseCheckout(...process.argv.slice(2)));
+  assert.ok([5, 6].includes(process.argv.length),
+    'Usage: node dev/beta-source-preflight.mjs <checkout> <approved-sha> <installed-npm-cli.js> [beta|stable]');
+  const [, , root, commit, npmCli, channel] = process.argv;
+  console.log(await checkReleaseCheckout(root, commit, npmCli, { channel }));
   console.log('PASS: read-only source/metadata preflight; no hooks, publication or registry operations performed.');
 }

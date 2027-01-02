@@ -12,13 +12,13 @@ This metadata correction does not relicense the retained template material:
 alongside the project's MIT licence. Header artwork attribution also remains in
 `assets/README.md`.
 
-The standalone package is `homebridge-advantageair`. The project retains the author, PayPal funding URL, MIT licence, repository and 20 search keywords. Metadata prepared for later releases does not change the immutable Beta 1 artifact. Development on `v4-beta` retains `private: false`. The separate `master` policy remains unchanged. Publication requires explicit approval.
+The standalone package is `homebridge-advantageair`. The project retains the author, PayPal funding URL, MIT licence, repository and 20 search keywords. Metadata prepared for later releases does not change the immutable Beta 1 artifact. Development on `v4-beta` retains `private: false`. The stable candidate has a separate publication policy. Publication requires explicit approval.
 
 ## Build and package contract
 
 From a clean checkout, install development dependencies with `npm ci`.
 `npm pack` runs `prepack`, which calls the existing clean TypeScript build.
-`prepublishOnly` now checks beta publication policy, then lint and the actual
+`prepublishOnly` checks stable publication policy, then lint and the actual
 package checker; publication also runs the clean `prepack` build.
 There is no consumer install/prepare hook and no compiler dependency at runtime.
 Do not use `--ignore-scripts` for a release pack: it intentionally bypasses npm's
@@ -32,7 +32,7 @@ The explicit file allowlist includes:
 - `dist` JavaScript, declarations and JavaScript source maps;
 - `config.schema.json` and the exact two header assets plus their attribution;
 - `docs/v3-migration.md`, `docs/native-package-transition.md`,
-  `docs/beta1-testing.md`, both licence files and the template source reference;
+  `docs/beta1-testing.md`, `docs/installation-and-compatibility.md`, both licence files and the template source reference;
 - npm's automatically included `package.json` and `README.md`.
 
 The final inventory is established from the source modules and explicit
@@ -85,13 +85,17 @@ republishing 4.0.0-beta.1:
    Release-policy/documentation changes do not invalidate that runtime evidence.
    See [compatibility evidence](homebridge1-compatibility.md); this does not
    establish every permitted patch version. The candidate declares Node `^22.10.0 || ^24.0.0 || ^26.0.0` and Homebridge `^1.8.5 || ^2.0.0`. The selected host and its dependencies must also accept the runtime. Homebridge 1.8.0 to 1.8.4 have no declared Node overlap with this plugin. Keep the Homebridge 1.8.5 job on Node 22. The 184 files including 165 compiled assets from the earlier development candidate are historical evidence only.
-4. Recheck the version is unused. Use a clean standalone clone with its own `.git` directory and the reviewed Node/npm toolchain. Run the source preflight and verify npm generates the approved `gitHead`. Obtain independent review of the exact candidate and green CI, then separate approvals for rehearsal and publication. Never publish from a linked worktree or a raw tarball.
-5. Follow [beta publication](beta-publication.md). Publish only with the approved beta tag and verify the official registry archive, integrity, every file, metadata and tags. Stop on an ambiguous response. Do not retry automatically or repair tags. Any latest promotion requires separate approval. Preserve both v3 tags. Repository checks and CI do not publish.
+4. Recheck the version is unused. Use a clean standalone clone with its own `.git` directory and the reviewed Node/npm toolchain. Run `node dev/beta-source-preflight.mjs <checkout> <approved-sha> <installed-npm-cli.js> stable` (omitting the channel defaults to beta) and verify npm generates the approved `gitHead`. Obtain independent review of the exact candidate and green CI, then separate approvals for rehearsal and publication. Never publish from a linked worktree or a raw tarball.
+5. Verify the 185 expected files against published Beta 4. Only package metadata, README, migration and compatibility pages and the added guide may differ. Require unchanged compiled code, maps, declarations, schema and UI.
+6. Only after explicit owner approval, require `homebridge-advantageair`, version `4.0.0`, boolean private set to false, explicit `--tag latest` and `--registry https://registry.npmjs.org/`. Both metadata and effective settings must agree. Require matching `AA_STABLE_RELEASE_PACKAGE` and `AA_STABLE_RELEASE_VERSION`. Keep force and ignore-scripts unset or explicitly false.
+7. Check the official registry archive, integrity, gitHead and every file. Verify latest points to 4.0.0 and beta remains on 4.0.0-beta.4. Preserve both legacy tags. Stop on ambiguity without automatic retry or tag repair.
+
+Private local packing and CI do not authorise publication. Lifecycle checks cannot prove operator intent from inherited settings or enforce their own execution when scripts are bypassed. Independent approval and a controlled release environment remain mandatory.
 
 Existing native development migrations still need a backed-up real Apple Home
 pairing/room/automation check; simulated cache restoration is not that evidence.
-Hardware beta qualifications, including safe airflow and physical lights, remain
-in [the tester guide](beta1-testing.md).
+Hardware verification guidance, including safe airflow and physical lights, remain
+in [the installation guide](installation-and-compatibility.md).
 
 The plugin-card shield/author/donation presentation remains a separate registry
 and Homebridge UI-state follow-up, not a reason to change author/funding metadata.

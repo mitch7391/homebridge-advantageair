@@ -2,7 +2,7 @@
 
 This guide describes two independently installed packages: existing v3
 `homebridge-cmd4-advantageair` and native v4 `homebridge-advantageair`.
-Follow [Beta installation and rollback](beta1-testing.md) when installing a
+Follow [Installation and rollback](installation-and-compatibility.md) when installing a
 version announced by the maintainer; do not substitute an unbuilt GitHub branch.
 
 ## What remains with v3
@@ -37,7 +37,7 @@ legacy setup.
 - Check the actual `state_cmd` path. A changed npm prefix, container or
   Homebridge installation can invalidate it. Installing native v4 must not
   remove or overwrite that v3 backend or local customisations.
-- Before upgrading from Node 18/20, check Homebridge, Cmd4 and other plugins against Node.js 22.10.0 or later in the 22.x series, 24.x or 26.x. See the [compatibility guidance](beta1-testing.md#supported-scope-and-evidence).
+- Before upgrading from Node 18/20, check Homebridge, Cmd4 and other plugins against Node.js 22.10.0 or later in the 22.x series, 24.x or 26.x. See the [compatibility guidance](installation-and-compatibility.md#supported-scope-and-evidence).
   The standalone package passed Linux Homebridge 1.8.5/Node 22.23.3 and
   2.4.0/Node 24.21.0 coexistence/cache campaigns with genuine v3 installed.
   This is unpaired simulator evidence, not real Home room/automation retention.
@@ -126,7 +126,7 @@ Native zone accessory UUIDs are retained. Room assignments and pairing were
 preserved during the physically tested linked Switches → Lights → Fans sequence.
 A scene and automation also survived an unchanged child-bridge restart. These
 results do not establish every controller or transition; see the
-[hardware acceptance record](beta1-testing.md#zone-layout-hardware-acceptance--26-october-2026).
+[hardware acceptance record](https://github.com/mitch7391/homebridge-advantageair/blob/cb1c465bafdb51c175ca9eb5b4b6acb09be261a2/docs/installation-and-compatibility.md#L137-L175).
 Do not clear the whole accessory cache or remove/re-pair the bridge for this change.
 Restoring a v3-like layout does not transfer Cmd4 accessory identities or rooms.
 Native v4 and legacy v3 remain separate plugins, and v3 migration is optional.

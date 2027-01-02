@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { assertBetaPackage } from '../../dev/beta-policy.mjs';
+import { assertStablePackage } from '../../dev/stable-policy.mjs';
 import { Buffer } from 'node:buffer';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -29,11 +29,13 @@ test('standalone registration and schema retain the native platform under the ne
   assert.equal(PLATFORM_NAME, 'AdvantageAir');
   assert.equal(pkg.name, PLUGIN_NAME);
   assert.equal(JSON.parse(fs.readFileSync(new URL('config.schema.json', root))).pluginAlias, PLATFORM_NAME);
-  assertBetaPackage(pkg); // Supports the separately reviewed publication state too.
-  assert.equal(pkg.version, '4.0.0-beta.4');
+  assertStablePackage(pkg); // Supports the separately reviewed publication state too.
+  assert.equal(pkg.version, '4.0.0');
   assert.deepEqual(pkg.dependencies, { '@homebridge/plugin-ui-utils': '2.2.7' });
   assert.equal(pkg.files.includes('AdvAir.sh'), false);
   const lock = JSON.parse(fs.readFileSync(new URL('package-lock.json', root)));
+  assert.equal(lock.version, pkg.version);
+  assert.equal(lock.packages[''].version, pkg.version);
   assert.equal(lock.name, pkg.name);
   assert.equal(lock.packages[''].name, pkg.name);
 });

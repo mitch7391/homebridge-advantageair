@@ -129,3 +129,31 @@ test('an edit during asynchronous metadata preparation fails the final check', a
     return metadata(f.commit)();
   } }), /Manifest changed/);
 });
+
+const stable = { ...manifest, version: '4.0.0', publishConfig: { ...manifest.publishConfig, tag: 'latest' } };
+
+test('stable source requires explicit selection and prepared stable identity', async t => {
+  const f = fixture(t, stable);
+  const check = options => checkReleaseCheckout(f.root, f.commit, npmCli, { channel: 'stable', ...options });
+  assert.equal((await check()).gitHead, f.commit);
+  await assert.rejects(checkReleaseCheckout(f.root, f.commit, npmCli));
+  await assert.rejects(check({ channel: 'auto' }), /Unknown release channel/);
+  await assert.rejects(check({ prepare: metadata(f.commit) }));
+  for (const patch of [{ gitHead: undefined }, { gitHead: 'a'.repeat(40) }, { private: true },
+    { name: 'other' }, { version: '4.0.1' }, { publishConfig: manifest.publishConfig }]) {
+    await assert.rejects(check({ prepare: async () => ({ metadata: { ...stable, gitHead: f.commit, ...patch } }) }));
+  }
+  const beta = fixture(t);
+  await assert.rejects(checkReleaseCheckout(beta.root, beta.commit, npmCli, { channel: 'stable' }));
+});
+
+test('stable path rejects injected provenance, wrong source, dirt and wrong origin', async t => {
+  const check = f => checkReleaseCheckout(f.root, f.commit, npmCli, { channel: 'stable' });
+  await assert.rejects(check(fixture(t, { ...stable, gitHead: 'a'.repeat(40) })), /Do not supply/);
+  const f = fixture(t, stable);
+  await assert.rejects(check({ ...f, commit: 'a'.repeat(40) }), /approved commit/);
+  fs.writeFileSync(path.join(f.root, 'dirty'), 'x');
+  await assert.rejects(check(f), /must be clean/);
+  f.git('remote', 'set-url', 'origin', 'https://example.invalid/other.git');
+  await assert.rejects(check(f), /Unexpected origin/);
+});

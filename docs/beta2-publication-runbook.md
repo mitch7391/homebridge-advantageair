@@ -1,4 +1,6 @@
-# Beta 2 publication handoff — approval required
+# Beta 2 publication handoff - approval required
+
+<a id="beta-2-publication-handoff--approval-required"></a>
 
 Target: `homebridge-advantageair@4.0.0-beta.2`.
 This document is preparation, not permission to rehearse, publish or change tags.

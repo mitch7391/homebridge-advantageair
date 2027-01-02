@@ -43,7 +43,7 @@ a last-open-zone override. Before qualifying an undocumented controller/firmware
 obtain manufacturer/installer confirmation of protection for API commands or a
 qualified supervised trace showing requested closure, controller readback/override
 and safe physical operation with installer settings intact. Do not ask ordinary
-beta testers to close all outlets on a running system. If an API command bypasses
+users to close all outlets on a running system. If an API command bypasses
 protection, stop release for that configuration and investigate; do not invent a
 replacement airflow algorithm. See v3-v4-parity.md for the bounded review.
 

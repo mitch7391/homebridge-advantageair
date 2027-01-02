@@ -1,3 +1,7 @@
+# 4.0.0 (unreleased)
+
+Stable release preparation preserves the published 4.0.0-beta.4 runtime. See the [installation and compatibility guide](docs/installation-and-compatibility.md) for upgrades, hardware limits and rollback. Package metadata and publication checks now target the stable channel.
+
 ## 4.0.0-beta.4
 
 ### Added
